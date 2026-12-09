@@ -1,0 +1,113 @@
+{
+ "boxscore": {
+  "players": [
+   {
+    "team": {
+     "id": "2"
+    },
+    "statistics": [
+     {
+      "keys": [
+       "minutes",
+       "points",
+       "fieldGoalsMade-fieldGoalsAttempted",
+       "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+       "freeThrowsMade-freeThrowsAttempted",
+       "rebounds",
+       "assists",
+       "turnovers",
+       "steals",
+       "blocks",
+       "offensiveRebounds",
+       "defensiveRebounds",
+       "fouls",
+       "plusMinus"
+      ],
+      "athletes": [
+       {
+        "athlete": {
+         "id": "4251",
+         "displayName": "Paul George"
+        },
+        "didNotPlay": false,
+        "stats": [
+         "34",
+         "9",
+         "3-15",
+         "1-8",
+         "2-2",
+         "5",
+         "3",
+         "2",
+         "3",
+         "0",
+         "0",
+         "5",
+         "5",
+         "+19"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "4065648",
+         "displayName": "Jayson Tatum"
+        },
+        "didNotPlay": false,
+        "stats": [
+         "37",
+         "33",
+         "10-17",
+         "7-11",
+         "6-7",
+         "10",
+         "3",
+         "4",
+         "2",
+         "0",
+         "1",
+         "9",
+         "2",
+         "+5"
+        ]
+       },
+       {
+        "athlete": {
+         "id": "5142621",
+         "displayName": "Chris Cenac Jr."
+        },
+        "didNotPlay": true,
+        "stats": []
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "team": {
+     "id": "1"
+    },
+    "statistics": [
+     {
+      "keys": [
+       "minutes",
+       "points",
+       "fieldGoalsMade-fieldGoalsAttempted",
+       "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+       "freeThrowsMade-freeThrowsAttempted",
+       "rebounds",
+       "assists",
+       "turnovers",
+       "steals",
+       "blocks",
+       "offensiveRebounds",
+       "defensiveRebounds",
+       "fouls",
+       "plusMinus"
+      ],
+      "athletes": []
+     }
+    ]
+   }
+  ]
+ }
+}

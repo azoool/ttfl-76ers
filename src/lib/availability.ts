@@ -17,6 +17,10 @@ export const LOCK_DAYS = 30
 export interface PickLite {
   date: string
   player: string
+  /** score TTFL officiel, une fois le relevé passé après la nuit */
+  score?: number
+  /** bonus x2 : le score compte double pour l'équipe */
+  x2?: boolean
 }
 
 export interface Member {

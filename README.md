@@ -27,6 +27,12 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   jours en rouge, avec le sigle de l'adversaire (« @ » à l'extérieur). Sous la frise : la confrontation du jour affiché,
   la suivante, et les flèches pour avancer ou reculer d'un jour. Source : le calendrier des 76ers d'ESPN (relu au plus
   tard toutes les 3 h), recoupé le 2026-11-27 avec les matchs jour par jour du 20 octobre au 31 décembre, sans écart.
+  **Direct / Résultats de la nuit** : dès la fermeture du deck, une section en haut de la page montre les picks de
+  l'équipe pour la nuit, regroupés par joueur (« 47 × 3 » quand trois membres ont pické le même joueur) et classés par
+  score. Les scores sont recalculés depuis les box scores ESPN avec la formule TTFL (identiques aux scores officiels :
+  50 joueurs sur 50 vérifiés le 2026-12-09) et mis à jour chaque minute tant qu'un match n'est pas fini, si la page est
+  visible. Quand tous les matchs sont terminés, la section devient « Résultats de la nuit » (affichée jusqu'à la nuit
+  suivante, au plus 36 h). Elle n'affiche que les picks déjà relevés dans l'équipe : voir « Relevé automatique ».
 - **Importer** : on colle le tableau `?tpl=historique` de TTFL ; le parseur reconnaît chaque pick et vérifie le score avec la formule TTFL.
 - **Installer** : parcours adapté à l'appareil (bouton d'installation Android, guide en 3 étapes sur iPhone,
   aide si le lien est ouvert dans WhatsApp/Instagram), QR code et bouton Partager.

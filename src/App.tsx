@@ -6,6 +6,7 @@ import { currentPlatform } from './lib/install'
 import { parseRoute, TABS, type Route, type Tab } from './lib/team'
 import { useTeam } from './hooks/useTeam'
 import { DisposTab } from './components/DisposTab'
+import { NightSection } from './components/NightSection'
 import { ImportTab } from './components/ImportTab'
 import { InstallTab } from './components/InstallTab'
 import { TeamTab } from './components/TeamTab'
@@ -105,6 +106,7 @@ export default function App() {
                 {team.error && <span className="syncbar-error"> — {team.error}</span>}
               </p>
             )}
+            <NightSection members={members} inTeam={inTeam} />
             <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />
           </>
         )}

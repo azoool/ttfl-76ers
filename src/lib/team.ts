@@ -43,6 +43,8 @@ export interface PickRow {
   member_id: string
   date: string
   player: string
+  score?: number | null
+  x2?: boolean
   updated_at?: string
 }
 
@@ -68,7 +70,12 @@ export function buildMembers(members: MemberRow[], picks: PickRow[], myMemberId:
       return {
         id: m.id,
         name: m.name,
-        picks: mine.map((p) => ({ date: p.date, player: p.player })),
+        picks: mine.map((p) => ({
+          date: p.date,
+          player: p.player,
+          ...(typeof p.score === 'number' ? { score: p.score } : {}),
+          ...(p.x2 ? { x2: true } : {}),
+        })),
         updatedAt: updated,
         claimed: m.user_id !== null,
         me: m.id === myMemberId,

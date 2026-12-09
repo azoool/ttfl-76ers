@@ -2,6 +2,7 @@ import type { Candidate } from './availability'
 import { parseSchedule, SIXERS_ID, type Duel, type RawSchedule } from './duels'
 import { parseGameLog, type GameLine, type RawGameLog } from './form'
 import { createDeduper, createLimiter } from './limit'
+import { parseBoxScore, type PlayerLine, type RawBoxScore } from './night'
 import { parseSeasonStats, type RawSeasonStats, type SeasonStats } from './seasonStats'
 
 // API publique (non officielle) d'ESPN : renvoie `Access-Control-Allow-Origin: *`,
@@ -24,6 +25,8 @@ export interface Game {
   home: TeamRef
   away: TeamRef
   state: 'pre' | 'in' | 'post'
+  /** « Q3 5:12 », « Halftime », « Final »… */
+  detail?: string
 }
 
 interface ScoreboardResponse {
@@ -36,7 +39,7 @@ interface ScoreboardResponse {
         team: { id: string; abbreviation: string; displayName: string; logo?: string }
       }>
     }>
-    status: { type: { state: 'pre' | 'in' | 'post' } }
+    status: { type: { state: 'pre' | 'in' | 'post'; shortDetail?: string } }
   }>
 }
 
@@ -77,19 +80,37 @@ async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Pr
   return value
 }
 
+async function loadGames(date: string): Promise<Game[]> {
+  const data = await getJson<ScoreboardResponse>(`${BASE}/scoreboard?dates=${date.replaceAll('-', '')}`)
+  return (data.events ?? []).map((e) => {
+    const comp = e.competitions[0]
+    const ref = (side: 'home' | 'away'): TeamRef => {
+      const c = comp.competitors.find((x) => x.homeAway === side)!
+      return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.displayName, logo: c.team.logo }
+    }
+    return { id: e.id, startUtc: e.date, home: ref('home'), away: ref('away'), state: e.status.type.state, detail: e.status.type.shortDetail }
+  })
+}
+
 /** Matchs d'un jour NBA (date au format YYYY-MM-DD). */
 export function fetchGames(date: string): Promise<Game[]> {
-  return cached(`games2.${date}`, 15 * 60_000, async () => {
-    const data = await getJson<ScoreboardResponse>(`${BASE}/scoreboard?dates=${date.replaceAll('-', '')}`)
-    return (data.events ?? []).map((e) => {
-      const comp = e.competitions[0]
-      const ref = (side: 'home' | 'away'): TeamRef => {
-        const c = comp.competitors.find((x) => x.homeAway === side)!
-        return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.displayName, logo: c.team.logo }
-      }
-      return { id: e.id, startUtc: e.date, home: ref('home'), away: ref('away'), state: e.status.type.state }
-    })
-  })
+  return cached(`games2.${date}`, 15 * 60_000, () => loadGames(date))
+}
+
+/** Les mêmes, sans cache : l'état et le score d'un match en cours changent toutes les quelques secondes. */
+export const fetchGamesFresh = loadGames
+
+// Le box score d'un match pèse 40 à 50 Ko compressés : pas plus de 4 à la fois.
+const boxQueue = createLimiter(4)
+
+/**
+ * Statistiques de tous les joueurs d'un match, avec leur score TTFL. Un match terminé ne change plus :
+ * il est gardé 12 h. Un match en cours est relu à chaque fois.
+ */
+export function fetchBoxScore(gameId: string, final: boolean): Promise<PlayerLine[]> {
+  const load = async () =>
+    parseBoxScore(await boxQueue(() => getJson<RawBoxScore>(`${BASE}/summary?event=${encodeURIComponent(gameId)}`)))
+  return final ? cached(`box1.${gameId}`, 12 * 3_600_000, load) : load()
 }
 
 /** Effectif d'une équipe, avec le statut de blessure de chaque joueur. */

@@ -29,8 +29,9 @@ const ROW = new RegExp(
 // Lignes que le tableau de TTFL ajoute autour des données (en-tête répété, pagination, recherche…).
 const NOISE = /^(date\b|afficher\b|\d+\s*$|lignes\b|rechercher|page\s+\d+|pr[ée]c[ée]dent|suivant|historique des decks|tout le d[ée]tail)/i
 
+// TTFL écrit « non » dans la colonne Bonus x2, et, quand le bonus a servi, le score doublé (« 58 » pour un score de 29).
 function isYes(v: string | undefined): boolean {
-  return v !== undefined && /^(oui|yes|x2|true|1)$/i.test(v)
+  return v !== undefined && (/^(oui|yes|x2|true)$/i.test(v) || Number(v) > 0)
 }
 
 /**

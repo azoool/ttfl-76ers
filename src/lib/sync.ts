@@ -153,7 +153,7 @@ export async function fetchTeam(link: TeamLink, today: string): Promise<TeamData
   if (rows.length > 0) {
     const res = await sb
       .from('picks')
-      .select('member_id, date, player, updated_at')
+      .select('member_id, date, player, score, x2, updated_at')
       .in('member_id', rows.map((m) => m.id))
       .gte('date', addDays(today, -WINDOW_DAYS))
       .order('date', { ascending: false })

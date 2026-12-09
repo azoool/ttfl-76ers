@@ -42,6 +42,14 @@ describe('parseHistory', () => {
     expect(r.mismatches).toHaveLength(1)
   })
 
+  it('lit un bonus x2 écrit comme le score doublé (« 58 » pour un score de 29, vu sur TTFL), « non » restant faux', () => {
+    const r = parseHistory(
+      ['2026-11-23 Luka Doncic 28 4 8 1 0 9 8 3 32 29 58', '2026-11-22 Luka Doncic 28 4 8 1 0 9 8 3 32 29 non'].join('\n'),
+    )
+    expect(r.mismatches).toEqual([])
+    expect(r.picks.map((p) => p.x2)).toEqual([true, false])
+  })
+
   it('accepte un score négatif et un tableau sans colonne x2', () => {
     const r = parseHistory('2026-11-12 Ayo Dosunmu 2 1 0 0 0 0 1 0 12 -8')
     expect(r.mismatches).toEqual([])
