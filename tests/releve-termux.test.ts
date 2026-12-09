@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 // @ts-expect-error TS7016 : fichier JavaScript sans déclaration de types
 import * as termux from '../public/releve-termux.mjs'
 
-const { collect, createJar, daysLeft, explain, loadParsers, makeNotifier, parisParts, runOnce, send, shouldRun, ttflFetch } = termux
+const { collect, createJar, daysLeft, deckDeadline, explain, jobPeriod, loadParsers, main, makeNotifier, nightTarget, parisParts, runOnce, send, shouldRun, ttflFetch } = termux
 const parsers = loadParsers()
 const instant = async () => {}
 const COOKIES = { TTFLmail: 'MAIL-SECRET', TTFLhash: 'HASH-SECRET' }
@@ -25,15 +25,18 @@ const HISTORY = `<table>
   <tr><td>2026-11-18</td><td>Jalen Brunson</td><td>28</td><td>3</td><td>6</td><td>1</td><td>0</td><td>5</td><td>10</td><td>2</td><td>12</td><td>43</td><td>non</td></tr>
   <tr><td>2026-11-17</td><td>Victor Wembanyama</td><td>30</td><td>12</td><td>3</td><td>1</td><td>4</td><td>6</td><td>11</td><td>3</td><td>14</td><td>56</td><td>oui</td></tr>
 </table>`
-const PROFILES: Record<string, string> = {
-  '222': profile([
+const PROFILE_ROWS: Record<string, string[][]> = {
+  '222': [
     ['18-11-2026', 'Joel Embiid', '46', ''],
     ['17-11-2026', 'Scottie Barnes', '32', 'x2'],
-  ]),
-  '333': profile([['18-11-2026', 'Tyrese Maxey', '40', '']]),
+  ],
+  '333': [['18-11-2026', 'Tyrese Maxey', '40', '']],
 }
+/** « 2026-12-09 » → « 09-12-2026 » (format des profils) */
+const frDate = (iso: string) => iso.split('-').reverse().join('-')
 
-function fakeTtfl({ rememberOk = true, renew = false }: { rememberOk?: boolean; renew?: boolean } = {}) {
+/** `tonight` : jour de deck dont TTFL montre déjà le pick de chaque membre (sinon, il le cache). */
+function fakeTtfl({ rememberOk = true, renew = false, tonight }: { rememberOk?: boolean; renew?: boolean; tonight?: string } = {}) {
   const sessions = new Set<string>()
   const requested: string[] = []
   let counter = 0
@@ -61,8 +64,12 @@ function fakeTtfl({ rememberOk = true, renew = false }: { rememberOk?: boolean; 
       return redirect('login.php', [`PHPSESSID=${cookies.PHPSESSID ?? `S${++counter}`}; path=/`])
     }
     const tpl = url.searchParams.get('tpl')
-    const body =
-      tpl === 'team' ? TEAM : tpl === 'historique' ? HISTORY : tpl === 'halloffame' ? (url.searchParams.get('ttpl') ? PROFILES[url.searchParams.get('ttpl')!] : OWN) : '<html>Accueil</html>'
+    const ttpl = url.searchParams.get('ttpl')
+    const history = tonight
+      ? HISTORY.replace('</table>', `<tr><td>${tonight}</td><td>Jayson Tatum</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>non</td></tr></table>`)
+      : HISTORY
+    const rows = ttpl ? [...(tonight ? [[frDate(tonight), 'Jayson Tatum', '', '']] : []), ...PROFILE_ROWS[ttpl]] : []
+    const body = tpl === 'team' ? TEAM : tpl === 'historique' ? history : tpl === 'halloffame' ? (ttpl ? profile(rows) : OWN) : '<html>Accueil</html>'
     return new Response(body, { status: 200 })
   }
   return { fetchImpl, requested }
@@ -84,12 +91,32 @@ function fakeSupabase() {
   return { fetchImpl, calls }
 }
 
-/** Réseau complet : TTFL d'un côté, Supabase de l'autre. */
-function fakeNetwork(opts?: Parameters<typeof fakeTtfl>[0]) {
+/** Faux tableau des matchs ESPN : coups d'envoi (UTC) par jour de deck, ou une panne. */
+function fakeEspn(startsByDay: Record<string, string[]> = {}, { down = false }: { down?: boolean } = {}) {
+  const asked: string[] = []
+  const fetchImpl = async (url: string) => {
+    const dates = new URL(url).searchParams.get('dates')!
+    asked.push(dates)
+    if (down) throw new TypeError('fetch failed')
+    const day = `${dates.slice(0, 4)}-${dates.slice(4, 6)}-${dates.slice(6)}`
+    return new Response(JSON.stringify({ events: (startsByDay[day] ?? []).map((date) => ({ date })) }), { status: 200 })
+  }
+  return { fetchImpl, asked }
+}
+
+/** Réseau complet : TTFL d'un côté, Supabase de l'autre, ESPN pour les coups d'envoi. */
+function fakeNetwork(opts?: Parameters<typeof fakeTtfl>[0], espnOpts?: Parameters<typeof fakeEspn>) {
   const ttfl = fakeTtfl(opts)
   const supa = fakeSupabase()
-  const fetchImpl = (url: string, init: never) => (url.startsWith('https://kyrzethmknbiwxmkcyet.supabase.co') ? supa.fetchImpl(url, init) : ttfl.fetchImpl(url, init))
-  return { fetchImpl, ttfl, supa }
+  const defaultGames: Parameters<typeof fakeEspn> = [{ '2026-12-09': ['2026-12-10T00:30:00Z'] }]
+  const espn = fakeEspn(...(espnOpts ?? defaultGames))
+  const fetchImpl = (url: string, init: never) =>
+    url.startsWith('https://kyrzethmknbiwxmkcyet.supabase.co')
+      ? supa.fetchImpl(url, init)
+      : url.startsWith('https://site.api.espn.com')
+        ? espn.fetchImpl(url)
+        : ttfl.fetchImpl(url, init)
+  return { fetchImpl, ttfl, supa, espn }
 }
 
 const notifier = () => {
@@ -412,5 +439,228 @@ describe('extractRememberCookies : autres formats d’export', () => {
   it('ne plante pas sur un JSON invalide et retombe sur les autres formats', () => {
     expect(termux.extractRememberCookies('[ {pas du json} ] TTFLmail=m; TTFLhash=h')).toEqual({ TTFLmail: 'm', TTFLhash: 'h' })
     expect(termux.extractRememberCookies('[]')).toEqual({})
+  })
+})
+
+// ───────────────────────── Relevé de la nuit ─────────────────────────
+
+describe('deckDeadline', () => {
+  it('= minuit à Paris à la fin du jour quand aucun match ne commence avant (heure d’hiver)', () => {
+    expect(deckDeadline('2026-12-09', ['2026-12-10T00:30:00Z']).toISOString()).toBe('2026-12-09T23:00:00.000Z')
+  })
+  it('tient compte de l’heure d’été (UTC+2)', () => {
+    expect(deckDeadline('2026-06-10', ['2026-06-11T00:30:00Z']).toISOString()).toBe('2026-06-10T22:00:00.000Z')
+  })
+  it('= coup d’envoi du premier match joué avant minuit', () => {
+    expect(deckDeadline('2026-11-22', ['2026-11-22T20:00:00Z', '2026-11-22T18:00:00Z']).toISOString()).toBe('2026-11-22T18:00:00.000Z')
+  })
+  it('sans match, ou avec une date illisible : minuit à la fin du jour', () => {
+    expect(deckDeadline('2026-12-09').toISOString()).toBe('2026-12-09T23:00:00.000Z')
+    expect(deckDeadline('2026-12-09', ['n’importe quoi']).toISOString()).toBe('2026-12-09T23:00:00.000Z')
+  })
+})
+
+const NIGHT = new Date('2026-12-09T23:30:00Z') // 00 h 30 à Paris le 10/12 : le deck du 9/12 vient de fermer
+const GAMES = { '2026-12-09': ['2026-12-10T00:30:00Z'] }
+
+describe('nightTarget', () => {
+  it('ne touche pas au réseau en plein jour : aucune fermeture n’est possible', async () => {
+    const espn = fakeEspn(GAMES)
+    const res = await nightTarget({ state: {}, now: MORNING, fetchImpl: espn.fetchImpl })
+    expect(res.target).toBeNull()
+    expect(espn.asked).toEqual([])
+  })
+
+  it('juste après minuit : la nuit du jour de deck précédent, avec sa fermeture gardée dans l’état', async () => {
+    const espn = fakeEspn(GAMES)
+    const res = await nightTarget({ state: {}, now: NIGHT, fetchImpl: espn.fetchImpl })
+    expect(res.target).toEqual({ day: '2026-12-09', deadline: '2026-12-09T23:00:00.000Z', attempts: 0 })
+    expect(res.deadlines).toEqual({ '2026-12-09': '2026-12-09T23:00:00.000Z' })
+    // la fermeture connue n'est pas redemandée à ESPN
+    const again = await nightTarget({ state: { deadlines: res.deadlines }, now: new Date('2026-12-10T00:00:00Z'), fetchImpl: espn.fetchImpl })
+    expect(again.target).toMatchObject({ day: '2026-12-09' })
+    expect(espn.asked).toEqual(['20261209'])
+  })
+
+  it('avant la fermeture : rien', async () => {
+    const res = await nightTarget({ state: {}, now: new Date('2026-12-09T22:30:00Z'), fetchImpl: fakeEspn(GAMES).fetchImpl })
+    expect(res.target).toBeNull()
+  })
+
+  it('un jour avec un match avant minuit ferme à son coup d’envoi : relevé dans l’après-midi', async () => {
+    const sunday = { '2026-12-13': ['2026-12-13T18:00:00Z', '2026-12-14T00:30:00Z'] } // 19 h à Paris
+    const espn = fakeEspn(sunday)
+    expect((await nightTarget({ state: {}, now: new Date('2026-12-13T17:30:00Z'), fetchImpl: espn.fetchImpl })).target).toBeNull() // 18 h 30 : avant 19 h
+    expect((await nightTarget({ state: {}, now: new Date('2026-12-13T18:20:00Z'), fetchImpl: espn.fetchImpl })).target).toMatchObject({ day: '2026-12-13' })
+  })
+
+  it('s’arrête quand c’est fait, après 4 essais, ou 6 h après la fermeture, sauf lancement forcé', async () => {
+    const deadlines = { '2026-12-09': '2026-12-09T23:00:00.000Z' }
+    const espn = fakeEspn(GAMES)
+    const target = (state: object, now = NIGHT, force = false) => nightTarget({ state: { deadlines, ...state }, now, fetchImpl: espn.fetchImpl, force }).then((r: { target: unknown }) => r.target)
+    expect(await target({ night: { day: '2026-12-09', attempts: 1, finished: true } })).toBeNull()
+    expect(await target({ night: { day: '2026-12-09', attempts: 4, finished: false } })).toBeNull()
+    expect(await target({ night: { day: '2026-12-09', attempts: 2, finished: false } })).toMatchObject({ attempts: 2 })
+    expect(await target({}, new Date('2026-12-10T05:30:00Z'))).toBeNull() // 6 h 30 après la fermeture
+    expect(await target({ night: { day: '2026-12-09', attempts: 1, finished: true } }, NIGHT, true)).toMatchObject({ day: '2026-12-09' })
+  })
+
+  it('un nouveau jour de deck repart de zéro', async () => {
+    const res = await nightTarget({
+      state: { night: { day: '2026-12-08', attempts: 4, finished: true } },
+      now: NIGHT,
+      fetchImpl: fakeEspn(GAMES).fetchImpl,
+    })
+    expect(res.target).toMatchObject({ day: '2026-12-09', attempts: 0 })
+  })
+
+  it('un jour sans match n’a pas de nuit à relever', async () => {
+    const res = await nightTarget({ state: {}, now: NIGHT, fetchImpl: fakeEspn({}).fetchImpl })
+    expect(res.target).toBeNull()
+    expect(res.deadlines).toEqual({ '2026-12-09': 'none' })
+  })
+
+  it('ESPN injoignable : on suppose minuit, sans retenir cette supposition', async () => {
+    const res = await nightTarget({ state: {}, now: NIGHT, fetchImpl: fakeEspn({}, { down: true }).fetchImpl })
+    expect(res.target).toMatchObject({ day: '2026-12-09' })
+    expect(res.deadlines).toEqual({})
+  })
+})
+
+describe('runOnce : relevé de la nuit', () => {
+  const run = (net: ReturnType<typeof fakeNetwork>, extra: Record<string, unknown> = {}) => {
+    const n = notifier()
+    const result = runOnce({ config: config(), parsers, fetchImpl: net.fetchImpl, notify: n.notify, now: NIGHT, sleep: instant, pause: 0, ...extra })
+    return result.then((r: Awaited<typeof result>) => ({ r, sent: n.sent }))
+  }
+
+  it('relève juste après la fermeture, compte les picks de la nuit et le dit sans bruit', async () => {
+    const net = fakeNetwork({ tonight: '2026-12-09' })
+    const { r, sent } = await run(net)
+    expect(r).toMatchObject({ ran: true, ok: true })
+    expect(r.state.night).toMatchObject({ day: '2026-12-09', attempts: 1, finished: true, found: 3 })
+    expect(r.state.lastOk).toBeUndefined() // le relevé du matin reste à faire
+    expect(sent).toEqual([{ title: 'Relevé de la nuit ✔', content: '3 picks de la nuit du 9 déc. reçus. Le direct de l’appli est à jour.', quiet: true }])
+    // fini : un passage suivant ne lit plus TTFL
+    const next = await run(net, { state: r.state, now: new Date('2026-12-10T00:00:00Z') })
+    expect(next.r.ran).toBe(false)
+    expect(next.sent).toHaveLength(0)
+  })
+
+  it('TTFL cache encore les picks : il réessaie en silence, puis le dit au dernier essai', async () => {
+    const net = fakeNetwork({})
+    let state: Record<string, unknown> = {}
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { r, sent } = await run(net, { state })
+      expect(r.state.night).toMatchObject({ attempts: attempt, finished: false, found: 0 })
+      expect(sent).toHaveLength(0)
+      state = r.state
+    }
+    const { r, sent } = await run(net, { state })
+    expect(r.state.night).toMatchObject({ attempts: 4, finished: true, found: 0 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ title: 'Relevé de la nuit', quiet: true })
+    expect(sent[0].content).toContain('TTFL n’affiche pas les picks de la nuit du 9 déc.')
+    expect((await run(net, { state: r.state })).r.ran).toBe(false)
+  })
+
+  it('reprend où il en était si TTFL montre les picks plus tard (au coup d’envoi, par exemple)', async () => {
+    const hidden = fakeNetwork({})
+    const first = await run(hidden)
+    const shown = fakeNetwork({ tonight: '2026-12-09' })
+    const second = await run(shown, { state: first.r.state, now: new Date('2026-12-10T00:20:00Z') })
+    expect(second.r.state.night).toMatchObject({ attempts: 2, finished: true, found: 3 })
+    expect(second.sent[0].title).toBe('Relevé de la nuit ✔')
+  })
+
+  it('un échec de nuit ne dérange personne avant le dernier essai', async () => {
+    const net = fakeNetwork({ rememberOk: false })
+    let state: Record<string, unknown> = {}
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { r, sent } = await run(net, { state })
+      expect(r).toMatchObject({ ran: true, ok: false })
+      expect(r.state.night).toMatchObject({ attempts: attempt, finished: false })
+      expect(r.state.attempts).toBeUndefined() // le compteur du relevé du matin n'est pas touché
+      expect(sent).toHaveLength(0)
+      state = r.state
+    }
+    const { sent } = await run(net, { state })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ title: 'Relevé de la nuit ✘', quiet: true })
+    expect(sent[0].content).toContain('Session TTFL expirée')
+  })
+
+  it('ne fait rien la nuit quand elle est coupée dans la configuration', async () => {
+    const net = fakeNetwork({ tonight: '2026-12-09' })
+    const n = notifier()
+    const r = await runOnce({ config: config({ night: false }), parsers, fetchImpl: net.fetchImpl, notify: n.notify, now: NIGHT, sleep: instant, pause: 0 })
+    expect(r.ran).toBe(false)
+    expect(net.espn.asked).toEqual([])
+    expect(n.sent).toHaveLength(0)
+  })
+
+  it('le relevé du matin n’est pas gêné par celui de la nuit, et n’appelle pas ESPN', async () => {
+    const net = fakeNetwork({})
+    const { r, sent } = await run(net, { now: MORNING })
+    expect(r.state.lastOk).toBe('2026-11-24')
+    expect(r.state.night).toBeUndefined()
+    expect(net.espn.asked).toEqual([])
+    expect(sent[0].title).toBe('Relevé TTFL ✔')
+  })
+
+  it('un relevé forcé la nuit signale aussi les picks de la nuit dans sa notification', async () => {
+    const net = fakeNetwork({ tonight: '2026-12-09' })
+    const { r, sent } = await run(net, { force: true })
+    expect(r.state.lastOk).toBe('2026-12-10')
+    expect(r.state.night).toMatchObject({ finished: true, found: 3 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0].title).toBe('Relevé TTFL ✔')
+    expect(sent[0].content).toContain('3 picks de la nuit du 9 déc. reçus.')
+  })
+
+  it('garde seulement les dernières fermetures connues', async () => {
+    const days = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']
+    const deadlines = Object.fromEntries(days.map((d) => [d, 'none']))
+    const net = fakeNetwork({ tonight: '2026-12-09' })
+    const { r } = await run(net, { state: { deadlines } })
+    expect(Object.keys(r.state.deadlines)).toEqual(['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-09'])
+  })
+})
+
+describe('makeNotifier : priorité', () => {
+  it('une notification de nuit est discrète (priorité basse), une erreur reste prioritaire', async () => {
+    const calls: string[][] = []
+    const exec = (_cmd: string, args: string[], cb: (e: null) => void) => {
+      calls.push(args)
+      cb(null)
+    }
+    const notify = makeNotifier(exec)
+    await notify({ title: 't', content: 'c', quiet: true })
+    await notify({ title: 't', content: 'c', bad: true, quiet: true })
+    await notify({ title: 't', content: 'c' })
+    expect(calls.map((a) => a[a.indexOf('--priority') + 1])).toEqual(['low', 'high', 'default'])
+  })
+})
+
+describe('commande night', () => {
+  it('active ou coupe le relevé de la nuit dans la configuration, et choisit la période de la tâche', async () => {
+    const { mkdtempSync, readFileSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const dir = mkdtempSync(join(tmpdir(), 'ttfl-night-'))
+    writeFileSync(join(dir, 'config.json'), JSON.stringify(config()))
+    const quiet = console.log
+    console.log = () => {}
+    try {
+      await main(['night', 'off'], dir)
+      expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')).night).toBe(false)
+      await main(['night', 'on'], dir)
+      expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')).night).toBe(true)
+    } finally {
+      console.log = quiet
+    }
+    expect(jobPeriod({ night: false })).toBe(3 * 3_600_000)
+    expect(jobPeriod({ night: true })).toBe(30 * 60_000)
+    expect(jobPeriod({})).toBe(30 * 60_000) // les installations existantes passent au relevé de la nuit par défaut
   })
 })

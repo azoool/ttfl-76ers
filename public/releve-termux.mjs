@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.0.0'
+export const VERSION = '1.1.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 const SUPABASE_URL = 'https://kyrzethmknbiwxmkcyet.supabase.co'
@@ -28,7 +28,13 @@ const SUPABASE_URL = 'https://kyrzethmknbiwxmkcyet.supabase.co'
 const SUPABASE_KEY = 'sb_publishable_3Ov7ZQPEb1B2koGlS1odow_gHo25Yoq'
 const USER_AGENT = `ttfl-76ers-releve/${VERSION} (Termux; usage personnel)`
 const JOB_ID = 76
-const JOB_PERIOD_MS = 3 * 3_600_000 // le programme décide lui-même s'il y a quelque chose à faire (une fois par jour)
+// Le programme décide lui-même s'il y a quelque chose à faire ; sans rien à faire, il ne touche pas au réseau.
+const JOB_PERIOD_MS = 3 * 3_600_000 // relevé du matin seul
+export const JOB_PERIOD_NIGHT_MS = 30 * 60_000 // avec le relevé de la nuit : un passage toutes les 30 min
+const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
+/** Le relevé de la nuit n'a lieu que dans les 6 h qui suivent la fermeture du deck, avec 4 essais au plus. */
+const NIGHT_WINDOW_MS = 6 * 3_600_000
+const NIGHT_MAX_ATTEMPTS = 4
 const REMEMBER_COOKIES = ['TTFLmail', 'TTFLhash']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -213,6 +219,93 @@ export function shouldRun({ state = {}, now = new Date(), afterHour = 9, maxAtte
   return { run: true }
 }
 
+// ───────────────────────── Relevé de la nuit : juste après la fermeture du deck ─────────────────────────
+
+const parisDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' })
+const MS_DAY = 86_400_000
+
+/** « 2026-12-09 » + n jours. */
+export function addDays(day, n) {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d) + n * MS_DAY).toISOString().slice(0, 10)
+}
+
+/** 00:00 à Paris au début du jour `day` (UTC+1 l'hiver, UTC+2 l'été). */
+function parisMidnight(day) {
+  const [y, m, d] = day.split('-').map(Number)
+  const utc = Date.UTC(y, m - 1, d)
+  for (const hours of [1, 2]) {
+    const t = new Date(utc - hours * 3_600_000)
+    if (parisDay.format(t) === day && parisDay.format(new Date(t.getTime() - 60_000)) !== day) return t
+  }
+  return new Date(utc - 3_600_000)
+}
+
+/**
+ * Fermeture du deck du jour `day` : le coup d'envoi du premier match joué avant minuit à Paris ce jour-là,
+ * sinon minuit à la fin du jour (même règle que l'appli et que TTFL).
+ */
+export function deckDeadline(day, startsUtc = []) {
+  let earliest
+  for (const s of startsUtc) {
+    const t = new Date(s)
+    if (!Number.isNaN(t.getTime()) && parisDay.format(t) === day && (!earliest || t < earliest)) earliest = t
+  }
+  return earliest || parisMidnight(addDays(day, 1))
+}
+
+/** Coups d'envoi des matchs NBA d'un jour de deck (ESPN, public). */
+async function fetchStarts(day, fetchImpl) {
+  const res = await fetchImpl(`${ESPN_SCOREBOARD}?dates=${day.replaceAll('-', '')}`, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } })
+  if (!res.ok) throw new Error(`ESPN a répondu ${res.status}`)
+  const data = await res.json()
+  return (data.events || []).map((e) => e.date)
+}
+
+/**
+ * La nuit à relever : le dernier jour de deck dont la fermeture est passée depuis moins de 6 h, tant qu'elle n'est pas
+ * faite. Le réseau (ESPN, pour connaître les coups d'envoi) n'est consulté que quand une fermeture est possible :
+ * la veille avant 6 h, ou aujourd'hui après 12 h ; la réponse est gardée dans l'état. Sinon : aucun accès réseau.
+ * `force` ignore ces limites. Renvoie { target, deadlines } (`deadlines` : ce qu'on vient d'apprendre).
+ */
+export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fetch, force = false }) {
+  const { day: today, hour } = parisParts(now)
+  const known = state.deadlines || {}
+  const learned = {}
+  for (const [day, possible] of [[today, hour >= 12], [addDays(today, -1), hour < 6]]) {
+    if (!possible && !force) continue
+    let iso = known[day]
+    if (!iso) {
+      try {
+        const starts = await fetchStarts(day, fetchImpl)
+        iso = starts.length ? deckDeadline(day, starts).toISOString() : 'none' // 'none' : pas de match ce jour-là
+        learned[day] = iso
+      } catch {
+        iso = deckDeadline(day).toISOString() // ESPN injoignable : on suppose aucun match avant minuit, sans le retenir
+      }
+    }
+    if (iso === 'none') continue
+    const deadline = new Date(iso)
+    if (now < deadline) continue
+    // C'est la dernière fermeture passée : soit elle reste à relever, soit il n'y a rien à faire.
+    const done = state.night && state.night.day === day ? state.night : { day, attempts: 0, finished: false }
+    const over = done.finished || done.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - deadline.getTime() > NIGHT_WINDOW_MS
+    return { target: over && !force ? null : { day, deadline: iso, attempts: done.attempts }, deadlines: learned }
+  }
+  return { target: null, deadlines: learned }
+}
+
+/** Garde les 4 dernières fermetures connues dans l'état. */
+function withDeadlines(state, learned) {
+  if (!Object.keys(learned).length) return state
+  const all = { ...(state.deadlines || {}), ...learned }
+  const keep = Object.keys(all).sort().slice(-4)
+  return { ...state, deadlines: Object.fromEntries(keep.map((k) => [k, all[k]])) }
+}
+
+/** « 2026-12-09 » → « 9 déc. » */
+const shortDay = (day) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`))
+
 /** Jours restants avant une date (« 2027-02-12 » ou ms), ou undefined si inconnue. */
 export function daysLeft(expiresAt, now = new Date()) {
   if (!expiresAt) return undefined
@@ -221,18 +314,24 @@ export function daysLeft(expiresAt, now = new Date()) {
 }
 
 /**
- * Un passage : décide s'il faut relever, relève, envoie, puis notifie. Ne lève jamais d'erreur : tout est dans le résultat.
+ * Un passage : décide s'il faut relever (relevé du matin, ou relevé de la nuit juste après la fermeture du deck),
+ * relève, envoie, puis notifie. Ne lève jamais d'erreur : tout est dans le résultat.
  * Renvoie le nouvel état, et les cookies « se souvenir de moi » éventuellement renouvelés par TTFL.
  */
 export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, notify, now = new Date(), force = false, sleep, pause, log = () => {} }) {
-  const decision = shouldRun({ state, now, afterHour: config.afterHour ?? 9, force })
-  if (!decision.run) {
-    log(`Rien à faire : ${decision.reason}.`)
-    return { ran: false, state }
+  const daily = shouldRun({ state, now, afterHour: config.afterHour ?? 9, force })
+  const plan = config.night === false ? { target: null, deadlines: {} } : await nightTarget({ state, now, fetchImpl, force })
+  const target = plan.target
+  const known = withDeadlines(state, plan.deadlines)
+  if (!daily.run && !target) {
+    log(`Rien à faire : ${daily.reason}.`)
+    return { ran: false, state: known }
   }
 
   const { day } = parisParts(now)
-  const attempts = { day, n: (state.attempts && state.attempts.day === day ? state.attempts.n : 0) + 1 }
+  const attempts = daily.run ? { day, n: (state.attempts && state.attempts.day === day ? state.attempts.n : 0) + 1 } : state.attempts
+  const night = target ? { day: target.day, attempts: target.attempts + 1, finished: false } : state.night
+  const lastNightTry = !!target && night.attempts >= NIGHT_MAX_ATTEMPTS
   const jar = createJar(config.cookies)
   try {
     const payload = await collect({ jar, fetchImpl }, parsers, { sleep, pause })
@@ -243,24 +342,52 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
     const expiresAt = announced.length ? Math.min(...announced) : config.cookieExpiresAt
     const left = daysLeft(expiresAt, now)
     const picks = Number(result.picks) || 0
-    let content = picks ? `${picks} pick${picks > 1 ? 's' : ''} mis à jour pour l’équipe.` : 'Équipe à jour, rien de nouveau.'
-    if (left !== undefined && left <= 14) content += ` ⚠️ Cookies TTFL : expiration dans ${Math.max(left, 0)} j.`
-    await notify({ title: 'Relevé TTFL ✔', content })
-    log(`Relevé fait : ${picks} pick(s) mis à jour, ${result.members ?? '?'} membre(s).`)
+
+    // Relevé de la nuit : a-t-on reçu des picks datés de ce jour de deck ? (TTFL ne les montre peut-être pas tout de suite)
+    let got = 0
+    if (target) got = payload.filter((m) => (m.picks || []).some((p) => p.date === target.day)).length
+    const nightDone = !!target && (got > 0 || lastNightTry)
+    const nightText = target
+      ? got > 0
+        ? `${got} pick${got > 1 ? 's' : ''} de la nuit du ${shortDay(target.day)} reçu${got > 1 ? 's' : ''}.`
+        : `pas encore de pick pour la nuit du ${shortDay(target.day)}.`
+      : ''
+
+    if (daily.run) {
+      let content = picks ? `${picks} pick${picks > 1 ? 's' : ''} mis à jour pour l’équipe.` : 'Équipe à jour, rien de nouveau.'
+      if (nightText) content += ` ${nightText[0].toUpperCase()}${nightText.slice(1)}`
+      if (left !== undefined && left <= 14) content += ` ⚠️ Cookies TTFL : expiration dans ${Math.max(left, 0)} j.`
+      await notify({ title: 'Relevé TTFL ✔', content })
+    } else if (got > 0) {
+      await notify({ title: 'Relevé de la nuit ✔', content: `${nightText} Le direct de l’appli est à jour.`, quiet: true })
+    } else if (lastNightTry) {
+      await notify({
+        title: 'Relevé de la nuit',
+        content: `TTFL n’affiche pas les picks de la nuit du ${shortDay(target.day)} (${night.attempts} essais). Ils arriveront au relevé de ${config.afterHour ?? 9} h.`,
+        quiet: true,
+      })
+    }
+    log(`Relevé fait${daily.run ? '' : ' (nuit)'} : ${picks} pick(s) mis à jour, ${result.members ?? '?'} membre(s)${target ? `, nuit du ${target.day} : ${got} pick(s) visible(s)` : ''}.`)
 
     const cookies = {}
     for (const name of REMEMBER_COOKIES) if (jar.get(name)) cookies[name] = jar.get(name)
     return {
       ran: true,
       ok: true,
-      state: { ...state, lastOk: day, attempts: { day, n: 0 }, lastResult: { at: now.toISOString(), picks } },
+      state: {
+        ...known,
+        ...(daily.run ? { lastOk: day, attempts: { day, n: 0 }, lastResult: { at: now.toISOString(), picks } } : {}),
+        ...(target ? { night: { ...night, finished: nightDone, found: got, at: now.toISOString() } } : {}),
+      },
       cookies,
       cookieExpiresAt: announced.length ? new Date(expiresAt).toISOString().slice(0, 10) : undefined,
     }
   } catch (e) {
-    log(`Échec : ${(e && e.message) || e}`)
-    await notify({ title: 'Relevé TTFL ✘', content: explain(e), bad: true })
-    return { ran: true, ok: false, state: { ...state, attempts }, error: e }
+    log(`Échec${daily.run ? '' : ' (nuit)'} : ${(e && e.message) || e}`)
+    // Un échec de nuit n'est signalé qu'au dernier essai : le relevé du matin dira la même chose, sans réveiller personne.
+    if (daily.run) await notify({ title: 'Relevé TTFL ✘', content: explain(e), bad: true })
+    else if (lastNightTry) await notify({ title: 'Relevé de la nuit ✘', content: explain(e), quiet: true })
+    return { ran: true, ok: false, state: { ...known, ...(daily.run ? { attempts } : {}), ...(target ? { night } : {}) }, error: e }
   }
 }
 
@@ -268,11 +395,11 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
 
 /** Notification Android via Termux:API ; renvoie false (sans planter) si Termux:API n'est pas installé. */
 export function makeNotifier(execFileImpl = execFile) {
-  return ({ title, content, bad }) =>
+  return ({ title, content, bad, quiet }) =>
     new Promise((resolve) => {
       execFileImpl(
         'termux-notification',
-        ['--id', 'ttfl-releve', '--title', title, '--content', content, '--priority', bad ? 'high' : 'default'],
+        ['--id', 'ttfl-releve', '--title', title, '--content', content, '--priority', bad ? 'high' : quiet ? 'low' : 'default'],
         (error) => resolve(!error),
       )
     })
@@ -338,8 +465,9 @@ function ask(question, { hidden = false } = {}) {
 const HELP = `TTFL 76ersFR — relevé des picks (Termux) v${VERSION}
 
   node releve-termux.mjs setup      installation guidée : code, cookies, planification, premier relevé
-  node releve-termux.mjs run        un passage (fait par la tâche planifiée ; une fois par jour au plus)
+  node releve-termux.mjs run        un passage (fait par la tâche planifiée : relevé du matin, relevé de la nuit)
   node releve-termux.mjs run --force   relever maintenant, même si c'est déjà fait aujourd'hui
+  node releve-termux.mjs night on|off  active ou coupe le relevé de la nuit (juste après la fermeture du deck)
   node releve-termux.mjs status     état : dernier relevé, tâche planifiée
   node releve-termux.mjs remove     annule la tâche planifiée
 
@@ -400,13 +528,29 @@ export async function gatherConfig(prompt, say = console.log) {
   return { token, cookies, afterHour }
 }
 
+/** Période de la tâche planifiée : toutes les 30 min avec le relevé de la nuit, toutes les 3 h sans. */
+export const jobPeriod = (config) => (config && config.night === false ? JOB_PERIOD_MS : JOB_PERIOD_NIGHT_MS)
+
+async function schedule(dir, config) {
+  const period = jobPeriod(config)
+  const sched = await run('termux-job-scheduler', ['--job-id', String(JOB_ID), '--script', paths(dir).runSh, '--period-ms', String(period), '--network', 'any', '--persisted', 'true'])
+  if (sched.ok) {
+    const p = paths(dir)
+    writePrivate(p.state, JSON.stringify({ ...readJson(p.state, {}), period }, null, 2))
+  }
+  return { ...sched, period }
+}
+
+const periodText = (period) => (period >= 3_600_000 ? `toutes les ${period / 3_600_000} h` : `toutes les ${period / 60_000} min`)
+
 async function cmdSetup(dir, io = {}) {
   const p = paths(dir)
   const prompt = io.ask || ask
   const notify = io.notify || makeNotifier()
   console.log('Installation du relevé TTFL. Les valeurs secrètes ne s’affichent pas (une étoile par caractère).\n')
 
-  const config = await gatherConfig(prompt)
+  const gathered = await gatherConfig(prompt)
+  const config = gathered && { ...gathered, night: true }
   if (!config) {
     console.error('\nIl manque le code de synchronisation ou un cookie : rien n’a été enregistré.')
     return 1
@@ -420,8 +564,12 @@ async function cmdSetup(dir, io = {}) {
     { mode: 0o700 },
   )
 
-  const sched = await run('termux-job-scheduler', ['--job-id', String(JOB_ID), '--script', p.runSh, '--period-ms', String(JOB_PERIOD_MS), '--network', 'any', '--persisted', 'true'])
-  console.log(sched.ok ? 'Tâche planifiée : vérification toutes les 3 h, relevé une fois par jour.' : `⚠️ Planification impossible (Termux:API est-il installé ?) :\n${sched.out}`)
+  const sched = await schedule(dir, config)
+  console.log(
+    sched.ok
+      ? `Tâche planifiée : vérification ${periodText(sched.period)} ; relevé du matin (à partir de ${config.afterHour} h) et relevé de la nuit juste après la fermeture du deck.`
+      : `⚠️ Planification impossible (Termux:API est-il installé ?) :\n${sched.out}`,
+  )
 
   console.log('\nPremier relevé, tout de suite…')
   return cmdRun(dir, { force: true, notify })
@@ -453,14 +601,43 @@ async function cmdStatus(dir) {
   const state = readJson(p.state, {})
   console.log(`Configuration : ${config ? 'présente' : 'absente (lance setup)'}`)
   if (config) {
-    console.log(`Relevé à partir de : ${config.afterHour ?? 9} h (Paris)`)
+    console.log(`Relevé du matin à partir de : ${config.afterHour ?? 9} h (Paris)`)
+    console.log(`Relevé de la nuit (après la fermeture du deck) : ${config.night === false ? 'coupé' : 'activé'}`)
     const left = daysLeft(config.cookieExpiresAt)
     console.log(`Cookies TTFL : ${left === undefined ? 'expiration inconnue' : left > 0 ? `expirent dans ${left} jour(s)` : 'expirés'}`)
   }
   console.log(`Dernier relevé réussi : ${state.lastOk || 'jamais'}`)
+  if (state.night) {
+    const n = state.night
+    console.log(`Dernière nuit : ${n.day} — ${n.found ? `${n.found} pick(s) reçu(s)` : n.finished ? 'TTFL n’affichait aucun pick' : 'en attente'} (${n.attempts} essai(s))`)
+  }
+  if (config && state.period !== jobPeriod(config)) console.log('⚠️ La tâche planifiée n’est pas à jour : lance « node releve-termux.mjs night on ».')
   const pending = await run('termux-job-scheduler', ['--pending'])
   console.log(`Tâche planifiée : ${pending.ok ? (pending.out.includes(`Job ${JOB_ID}`) || pending.out.includes(String(JOB_ID)) ? 'active' : 'absente (relance setup)') : 'inconnue (Termux:API ?)'}`)
   return 0
+}
+
+async function cmdNight(dir, flag) {
+  const p = paths(dir)
+  const config = readJson(p.config, null)
+  if (!config) {
+    console.error('Pas de configuration : lance d’abord « node releve-termux.mjs setup ».')
+    return 1
+  }
+  if (flag !== 'on' && flag !== 'off') {
+    console.log(`Relevé de la nuit : ${config.night === false ? 'coupé' : 'activé'}. Pour changer : « node releve-termux.mjs night on » ou « night off ».`)
+    return 0
+  }
+  const next = { ...config, night: flag === 'on' }
+  writePrivate(p.config, JSON.stringify(next, null, 2))
+  const sched = await schedule(dir, next)
+  const word = flag === 'on' ? 'activé' : 'coupé'
+  console.log(
+    sched.ok
+      ? `Relevé de la nuit ${word} : la tâche planifiée passe ${periodText(sched.period)}.`
+      : `Relevé de la nuit ${word}, mais la tâche planifiée n’a pas pu être mise à jour (Termux:API est-il installé ?) :\n${sched.out}`,
+  )
+  return sched.ok ? 0 : 1
 }
 
 async function cmdRemove() {
@@ -476,6 +653,8 @@ export async function main(argv, dir = process.env.TTFL_RELEVE_DIR || HERE) {
       return cmdSetup(dir)
     case 'run':
       return cmdRun(dir, { force: flags.includes('--force') })
+    case 'night':
+      return cmdNight(dir, flags[0])
     case 'status':
       return cmdStatus(dir)
     case 'remove':

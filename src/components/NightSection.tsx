@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useNight } from '../hooks/useNight'
 import { formatDayFr } from '../lib/dates'
 import { parisTime } from '../lib/deck'
@@ -7,6 +8,8 @@ interface Props {
   members: { id: string; name: string; picks: { date: string; player: string; score?: number | null; x2?: boolean }[] }[]
   /** une équipe est liée : on explique l'absence de picks plutôt que de ne rien afficher */
   inTeam: boolean
+  /** relit les picks de l'équipe : appelé de temps en temps tant que des picks de la nuit manquent */
+  onRefresh?: () => void
 }
 
 function status(g: PickGroup): { text: string; live: boolean } | null {
@@ -24,11 +27,22 @@ const TITLE: Record<NightPhase, string> = { before: 'Direct', live: 'Direct', re
  * Les picks de l'équipe pour la nuit : en direct dès la fermeture du deck, puis résultats une fois
  * tous les matchs terminés. Les membres qui ont pické le même joueur sont regroupés : « 47 × 3 ».
  */
-export function NightSection({ members, inTeam }: Props) {
+export function NightSection({ members, inTeam, onRefresh }: Props) {
   const { view, failed } = useNight(members)
+  const live = !!view && view.night.phase !== 'results'
+  const waiting = live && inTeam && (view.groups.length === 0 || view.missing.length > 0)
+
+  // Le relevé des picks peut arriver pendant la nuit (après la fermeture du deck) : on relit l'équipe de temps en temps.
+  const refresh = useRef(onRefresh)
+  refresh.current = onRefresh
+  useEffect(() => {
+    if (!waiting) return
+    const id = setInterval(() => document.visibilityState === 'visible' && refresh.current?.(), 120_000)
+    return () => clearInterval(id)
+  }, [waiting])
+
   if (!view) return null
   const { night, groups, missing, updatedAt } = view
-  const live = night.phase !== 'results'
   if (groups.length === 0 && !(live && inTeam)) return null
 
   const sub = night.phase === 'before' ? `Coup d’envoi à ${parisTime(night.games.map((g) => g.startUtc).sort()[0])}` : gamesSummary(night.games)

@@ -62,8 +62,14 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     équivalent à l'identifiant : ils restent dans `config.json`
     (lisible par l'utilisateur seul), n'apparaissent dans aucun journal ni notification (testé), et durent environ
     90 jours ; une notification prévient 14 jours avant, puis en cas d'échec.
-  - Une tâche `termux-job-scheduler` se réveille toutes les 3 h ; le programme décide lui-même : un relevé par jour, à
-    partir de l'heure choisie (9 h par défaut), au plus 3 essais par jour.
+  - Une tâche `termux-job-scheduler` se réveille toutes les 30 min ; le programme décide lui-même, et ne touche pas au
+    réseau quand il n'a rien à faire. **Relevé du matin** : un par jour, à partir de l'heure choisie (9 h par défaut), au
+    plus 3 essais par jour. **Relevé de la nuit** (pour la section « Direct ») : juste après la fermeture du deck, calculée
+    comme dans l'appli à partir des coups d'envoi ESPN (au plus 2 appels de 6 Ko par jour, gardés dans `state.json`) ; il
+    relève comme le matin, regarde si TTFL montre déjà les picks du jour de deck qui vient de fermer, et s'arrête dès qu'il
+    en trouve, ou après 4 essais dans les 6 h qui suivent. Notifications discrètes (priorité basse), les échecs de nuit
+    n'étant signalés qu'au dernier essai. `node releve-termux.mjs night off` revient à un passage toutes les 3 h. Android
+    peut retarder la tâche quand le téléphone dort (mode Doze) : le relevé de la nuit n'est donc pas garanti à la minute.
   - Il réutilise les fonctions de lecture du script du navigateur (`ttfl-releve.user.js`, même dossier), donc une seule
     logique à maintenir. Testé contre un faux TTFL et un faux Supabase (`tests/releve-termux.test.ts`) ; **pas encore
     éprouvé sur un vrai téléphone** : le comportement réel de la reconnexion par cookies se vérifie au premier `setup`.
