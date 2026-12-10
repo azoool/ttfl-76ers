@@ -1,6 +1,9 @@
 // Version téléphone du relevé (public/releve-termux.mjs) : toute la logique est testée contre un faux TTFL
 // (reconnexion par cookies, redirections, pages aux noms fictifs) et un faux Supabase, sans réseau ni téléphone.
 import { describe, expect, it } from 'vitest'
+import { mkdtempSync as mkdtempSyncNode, readdirSync as readdirSyncNode, readFileSync as readFileSyncNode, writeFileSync as writeFileSyncNode } from 'node:fs'
+import { tmpdir as tmpdirNode } from 'node:os'
+import { join } from 'node:path'
 // @ts-expect-error TS7016 : fichier JavaScript sans déclaration de types
 import * as termux from '../public/releve-termux.mjs'
 
@@ -774,5 +777,99 @@ describe('pick de la nuit lu sur la page équipe', () => {
     const dates = morning.supa.calls[0].body.p_members.flatMap((m) => (m.picks as Array<{ date: string }>).map((p) => p.date))
     expect(dates).not.toContain('2026-11-24')
     expect(dates.every((d) => d <= '2026-11-18')).toBe(true)
+  })
+})
+
+describe('mise à jour automatique', () => {
+  const PROGRAM = readFileSyncNode(join(__dirname, '..', 'public', 'releve-termux.mjs'), 'utf8')
+  const READERS = readFileSyncNode(join(__dirname, '..', 'public', 'ttfl-releve.user.js'), 'utf8')
+  const install = () => {
+    const dir = mkdtempSyncNode(join(tmpdirNode(), 'ttfl-update-'))
+    writeFileSyncNode(join(dir, 'releve-termux.mjs'), PROGRAM)
+    writeFileSyncNode(join(dir, 'ttfl-releve.user.js'), READERS)
+    return dir
+  }
+  const site = (program: string, readers = READERS, { down = false } = {}) => {
+    const asked: string[] = []
+    const fetchImpl = async (url: string) => {
+      asked.push(new URL(url).pathname)
+      if (down) throw new TypeError('fetch failed')
+      const name = new URL(url).pathname.split('/').pop()
+      return new Response(name === 'releve-termux.mjs' ? program : readers, { status: 200 })
+    }
+    return { fetchImpl, asked }
+  }
+  const newer = PROGRAM.replace(/export const VERSION = '[0-9.]+'/, "export const VERSION = '9.0.0'")
+  const files = (dir: string) => readdirSyncNode(dir).sort()
+
+  it('compare les versions', () => {
+    expect(termux.newerVersion('1.10.0', '1.9.2')).toBe(true)
+    expect(termux.newerVersion('1.4.0', '1.4.0')).toBe(false)
+    expect(termux.newerVersion('1.3.9', '1.4.0')).toBe(false)
+    expect(termux.newerVersion('2', '1.9.9')).toBe(true)
+  })
+
+  it('installe une version plus récente, programme et fonctions de lecture', async () => {
+    const dir = install()
+    const readers = READERS + '\n// nouvelle version\n'
+    const r = await termux.selfUpdate({ dir, fetchImpl: site(newer, readers).fetchImpl })
+    expect(r).toEqual({ updated: true, from: termux.VERSION, to: '9.0.0' })
+    expect(readFileSyncNode(join(dir, 'releve-termux.mjs'), 'utf8')).toBe(newer)
+    expect(readFileSyncNode(join(dir, 'ttfl-releve.user.js'), 'utf8')).toBe(readers)
+    expect(files(dir)).toEqual(['releve-termux.mjs', 'ttfl-releve.user.js'])
+  })
+
+  it('déjà à jour : ne télécharge que le programme et ne touche à rien', async () => {
+    const dir = install()
+    const s = site(PROGRAM)
+    expect(await termux.selfUpdate({ dir, fetchImpl: s.fetchImpl })).toEqual({ updated: false, reason: 'déjà à jour' })
+    expect(s.asked).toEqual(['/ttfl-76ers/releve-termux.mjs'])
+  })
+
+  it('version cassée, fonctions de lecture cassées ou site injoignable : rien ne change', async () => {
+    for (const [program, readers, opts] of [
+      [newer.replace('export async function main(', 'export async function main(( {'), READERS, {}],
+      [newer, 'ceci n’est pas du JavaScript (', {}],
+      [newer, READERS, { down: true }],
+    ] as const) {
+      const dir = install()
+      const r = await termux.selfUpdate({ dir, fetchImpl: site(program, readers, opts).fetchImpl })
+      expect(r.updated).toBe(false)
+      expect(readFileSyncNode(join(dir, 'releve-termux.mjs'), 'utf8')).toBe(PROGRAM)
+      expect(readFileSyncNode(join(dir, 'ttfl-releve.user.js'), 'utf8')).toBe(READERS)
+      expect(files(dir)).toEqual(['releve-termux.mjs', 'ttfl-releve.user.js'])
+    }
+  })
+
+  it('cmdRun cherche une mise à jour au plus toutes les 6 h, sauf si elle est coupée, et remet la tâche planifiée en ordre', async () => {
+    const dir = install()
+    writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false })))
+    writeFileSyncNode(join(dir, 'state.json'), JSON.stringify({ lastOk: '2026-11-24', period: 3 * 3_600_000 }))
+    let t = MORNING.getTime()
+    const updates: number[] = []
+    const reschedules: number[] = []
+    const io = {
+      clock: () => new Date(t),
+      notify: notifier().notify,
+      update: async () => (updates.push(t), { updated: false, reason: 'déjà à jour' }),
+      reschedule: async () => (reschedules.push(t), { ok: true, period: 3 * 3_600_000 }),
+    }
+    const quiet = console.log
+    console.log = () => {}
+    try {
+      await termux.cmdRun(dir, io)
+      t += 3_600_000
+      await termux.cmdRun(dir, io) // 1 h plus tard : pas de nouvelle recherche
+      t += 6 * 3_600_000
+      writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: true })))
+      await termux.cmdRun(dir, io) // 7 h après la première : nouvelle recherche, et la période ne correspond plus
+      writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false, autoUpdate: false })))
+      t += 7 * 3_600_000
+      await termux.cmdRun(dir, io)
+    } finally {
+      console.log = quiet
+    }
+    expect(updates).toEqual([MORNING.getTime(), MORNING.getTime() + 7 * 3_600_000])
+    expect(reschedules).toEqual([MORNING.getTime() + 7 * 3_600_000])
   })
 })

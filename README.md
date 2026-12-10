@@ -73,6 +73,14 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     TTFL ne montre encore rien ; un seul passage attend à la fois. `node releve-termux.mjs night off` revient à un passage
     toutes les 3 h. Android peut retarder la tâche quand le téléphone dort (mode Doze) : si aucun passage n'a lieu dans
     l'heure et demie avant la fermeture, le relevé de la nuit part au passage suivant.
+  - Mise à jour automatique (version 1.4.0 et suivantes) : au plus toutes les 6 h, après le relevé, le programme lit la
+    version publiée sur le site de l'appli ; plus récente, elle est téléchargée avec `ttfl-releve.user.js`, vérifiée
+    (`node --check`, fonctions de lecture chargées) puis installée, et sert au passage suivant ; sinon rien ne change.
+    Une notification discrète le signale. La tâche planifiée est remise en ordre si sa période ne correspond plus.
+    `node releve-termux.mjs update` cherche tout de suite ; `"autoUpdate": false` dans `config.json` coupe. Ce qui
+    est poussé sur `main` s'exécute donc sur les téléphones équipés dans les 6 h.
+  - Relevé de la nuit : TTFL affiche le pick de chaque membre sur la page équipe dès la fermeture du deck
+    (« Austin Reaves (0 pts) », « … (0*2=0 pts) » avec le bonus), bien avant les profils : le relevé de la nuit le lit là.
   - Il réutilise les fonctions de lecture du script du navigateur (`ttfl-releve.user.js`, même dossier), donc une seule
     logique à maintenir. Testé contre un faux TTFL et un faux Supabase (`tests/releve-termux.test.ts`) ; **pas encore
     éprouvé sur un vrai téléphone** : le comportement réel de la reconnexion par cookies se vérifie au premier `setup`.

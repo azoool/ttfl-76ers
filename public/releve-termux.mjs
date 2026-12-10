@@ -14,15 +14,19 @@
 // Utilisation : voir « node releve-termux.mjs help », ou le guide de l'onglet Équipe de l'appli.
 
 import { execFile } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.3.0'
+export const VERSION = '1.4.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
+/** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
+const SITE = 'https://azoool.github.io/ttfl-76ers/'
+/** Au plus une recherche de mise à jour toutes les 6 h. */
+const UPDATE_EVERY_MS = 6 * 3_600_000
 const SUPABASE_URL = 'https://kyrzethmknbiwxmkcyet.supabase.co'
 // Clé publique (faite pour être visible) : le code de synchronisation de l'équipe est le vrai secret.
 const SUPABASE_KEY = 'sb_publishable_3Ov7ZQPEb1B2koGlS1odow_gHo25Yoq'
@@ -469,6 +473,70 @@ export function makeNotifier(execFileImpl = execFile) {
 const run = (cmd, args, execFileImpl = execFile) =>
   new Promise((resolve) => execFileImpl(cmd, args, (error, stdout, stderr) => resolve({ ok: !error, out: String(stdout || '') + String(stderr || '') })))
 
+// ───────────────────────── Mise à jour automatique ─────────────────────────
+
+/** « 1.10.0 » > « 1.9.2 » ? */
+export function newerVersion(a, b) {
+  const pa = String(a).split('.').map(Number)
+  const pb = String(b).split('.').map(Number)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0
+    const y = pb[i] || 0
+    if (Number.isNaN(x) || Number.isNaN(y)) return false
+    if (x !== y) return x > y
+  }
+  return false
+}
+
+/** Vérifie la syntaxe d'un fichier JavaScript sans l'exécuter (node --check). */
+const nodeCheck = (file, execFileImpl = execFile) =>
+  new Promise((resolve) => execFileImpl(process.execPath, ['--check', file], (error) => resolve(!error)))
+
+/**
+ * Récupère sur le site de l'appli la dernière version du programme et des fonctions de lecture
+ * (`ttfl-releve.user.js`). Elle n'est installée que si elle est plus récente, complète et lisible : syntaxe vérifiée,
+ * fonctions de lecture chargées ; sinon rien ne change. Elle sert à partir du passage suivant.
+ * Renvoie { updated, from, to } ou { updated: false, reason }.
+ */
+export async function selfUpdate({ dir, fetchImpl = fetch, check = nodeCheck, current = VERSION } = {}) {
+  const get = async (name) => {
+    const res = await fetchImpl(`${SITE}${name}?v=${Date.now()}`, { headers: { 'User-Agent': USER_AGENT } })
+    if (!res.ok) throw new Error(`${name} : le site a répondu ${res.status}`)
+    return res.text()
+  }
+  try {
+    const program = await get('releve-termux.mjs')
+    const m = /export const VERSION = '([0-9.]+)'/.exec(program)
+    if (!m) return { updated: false, reason: 'version publiée illisible' }
+    if (!newerVersion(m[1], current)) return { updated: false, reason: 'déjà à jour' }
+    const readers = await get('ttfl-releve.user.js')
+    const newProgram = join(dir, 'releve-termux.new.mjs')
+    const newReaders = join(dir, 'ttfl-releve.new.user.js')
+    writeFileSync(newProgram, program)
+    writeFileSync(newReaders, readers)
+    try {
+      let readable = /export async function main\(/.test(program) && (await check(newProgram))
+      if (readable) {
+        try {
+          const parsers = loadParsers(newReaders)
+          readable = ['parsePicksTable', 'parseTeamMembers', 'parseOwnName', 'buildPayload'].every((k) => typeof parsers[k] === 'function')
+        } catch {
+          readable = false
+        }
+      }
+      if (!readable) return { updated: false, reason: `version ${m[1]} illisible, non installée` }
+      renameSync(newReaders, join(dir, 'ttfl-releve.user.js'))
+      renameSync(newProgram, join(dir, 'releve-termux.mjs'))
+      return { updated: true, from: current, to: m[1] }
+    } finally {
+      rmSync(newProgram, { force: true })
+      rmSync(newReaders, { force: true })
+    }
+  } catch (e) {
+    return { updated: false, reason: (e && e.message) || String(e) }
+  }
+}
+
 // ───────────────────────── Fichiers : configuration, état, journal ─────────────────────────
 
 export const paths = (dir) => ({
@@ -531,6 +599,8 @@ const HELP = `TTFL 76ersFR — relevé des picks (Termux) v${VERSION}
   node releve-termux.mjs night on|off  active ou coupe le relevé de la nuit (3 min après la fermeture du deck)
   node releve-termux.mjs status     état : dernier relevé, tâche planifiée
   node releve-termux.mjs remove     annule la tâche planifiée
+  node releve-termux.mjs update     cherche une mise à jour tout de suite (sinon : toute seule, toutes les 6 h ;
+                                    « "autoUpdate": false » dans config.json pour la couper)
 
 Fichiers (dossier du programme) : config.json (cookies et code, confidentiels), state.json, run.log.`
 
@@ -666,7 +736,34 @@ function alive(pid) {
  * tout le monde. Si rien n'est encore visible, deuxième essai 7 min plus tard ; ensuite, les passages suivants prennent
  * le relais. Un seul passage attend à la fois.
  */
-export async function cmdRun(dir, { force = false, notify = makeNotifier(), fetchImpl = fetch, sleep = defaultSleep, clock = () => new Date(), wake = wakeLock, pause } = {}) {
+export async function cmdRun(dir, io = {}) {
+  const code = await relever(dir, io)
+  await autoUpdate(dir, io)
+  return code
+}
+
+/**
+ * Mise à jour automatique (au plus toutes les 6 h, sauf « autoUpdate »: false dans config.json), puis remise en ordre
+ * de la tâche planifiée si sa période ne correspond plus à la configuration. Ne lève jamais d'erreur.
+ */
+async function autoUpdate(dir, { fetchImpl = fetch, notify = makeNotifier(), clock = () => new Date(), update = selfUpdate, reschedule = schedule } = {}) {
+  const p = paths(dir)
+  const config = readJson(p.config, null)
+  if (!config || config.autoUpdate === false) return
+  const state = readJson(p.state, {})
+  const now = clock().getTime()
+  if (state.updateCheckedAt && now - Date.parse(state.updateCheckedAt) < UPDATE_EVERY_MS) return
+  const result = await update({ dir, fetchImpl })
+  writePrivate(p.state, JSON.stringify({ ...readJson(p.state, {}), updateCheckedAt: new Date(now).toISOString() }, null, 2))
+  log(result.updated ? `Mise à jour installée : ${result.from} → ${result.to}.` : `Mise à jour : ${result.reason}.`)
+  if (result.updated) await notify({ title: 'Relevé TTFL mis à jour', content: `Version ${result.to} installée, active dès le prochain passage.`, quiet: true })
+  if (readJson(p.state, {}).period !== jobPeriod(config)) {
+    const sched = await reschedule(dir, config)
+    log(sched.ok ? `Tâche planifiée remise à jour : ${periodText(sched.period)}.` : 'Tâche planifiée : mise à jour impossible.')
+  }
+}
+
+async function relever(dir, { force = false, notify = makeNotifier(), fetchImpl = fetch, sleep = defaultSleep, clock = () => new Date(), wake = wakeLock, pause } = {}) {
   const p = paths(dir)
   trimLog(p.log)
   const config = readJson(p.config, null)
@@ -731,6 +828,7 @@ async function cmdStatus(dir) {
     const left = daysLeft(config.cookieExpiresAt)
     console.log(`Cookies TTFL : ${left === undefined ? 'expiration inconnue' : left > 0 ? `expirent dans ${left} jour(s)` : 'expirés'}`)
   }
+  console.log(`Version : ${VERSION}${config && config.autoUpdate === false ? ' (mise à jour automatique coupée)' : ', mise à jour automatique'}`)
   console.log(`Dernier relevé réussi : ${state.lastOk || 'jamais'}`)
   if (state.waiting) console.log(`Relevé de la nuit en attente jusqu'à ${hm(state.waiting.until)}.`)
   if (state.night) {
@@ -767,6 +865,12 @@ async function cmdNight(dir, flag) {
   return sched.ok ? 0 : 1
 }
 
+async function cmdUpdate(dir) {
+  const r = await selfUpdate({ dir })
+  console.log(r.updated ? `Mise à jour installée : ${r.from} → ${r.to}.` : `Pas de mise à jour : ${r.reason}.`)
+  return 0
+}
+
 async function cmdRemove() {
   const r = await run('termux-job-scheduler', ['--cancel', '--job-id', String(JOB_ID)])
   console.log(r.ok ? 'Tâche planifiée annulée.' : `Impossible d’annuler : ${r.out}`)
@@ -786,6 +890,8 @@ export async function main(argv, dir = process.env.TTFL_RELEVE_DIR || HERE) {
       return cmdStatus(dir)
     case 'remove':
       return cmdRemove()
+    case 'update':
+      return cmdUpdate(dir)
     default:
       console.log(HELP)
       return command === 'help' ? 0 : 1

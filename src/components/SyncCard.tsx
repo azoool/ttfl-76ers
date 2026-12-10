@@ -256,8 +256,9 @@ export function SyncCard({ team }: { team: TeamApi }) {
           CGU : prévenir TrashTalk (ttfl@trashtalk.co) est conseillé.
         </p>
         <p className="muted small">
-          <strong>Déjà installé ?</strong> Pour avoir le relevé de la nuit à la bonne minute : <code>cd ~/ttfl-releve</code>, recopie le programme
-          avec <code>{`curl -fsSLO ${new URL('releve-termux.mjs', base).href}`}</code>, puis lance{' '}
+          Le programme se met à jour tout seul (au plus toutes les 6 h) depuis ce site : rien à refaire sur le téléphone.{' '}
+          <strong>Installé avant la version 1.4.0 ?</strong> Une dernière fois, à la main : <code>cd ~/ttfl-releve</code>, recopie
+          le programme avec <code>{`curl -fsSLO ${new URL('releve-termux.mjs', base).href}`}</code>, puis lance{' '}
           <code>node releve-termux.mjs night on</code>.
         </p>
       </details>
