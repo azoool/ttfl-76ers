@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.1.0'
+export const VERSION = '1.2.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 const SUPABASE_URL = 'https://kyrzethmknbiwxmkcyet.supabase.co'
@@ -35,6 +35,12 @@ const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/basketbal
 /** Le relevé de la nuit n'a lieu que dans les 6 h qui suivent la fermeture du deck, avec 4 essais au plus. */
 const NIGHT_WINDOW_MS = 6 * 3_600_000
 const NIGHT_MAX_ATTEMPTS = 4
+/** Le relevé de la nuit part 3 min après la fermeture du deck : TTFL montre alors les picks de tout le monde. */
+export const NIGHT_DELAY_MS = 3 * 60_000
+/** Un passage qui tombe moins de 90 min avant ce moment attend sur place (téléphone éveillé) au lieu de repasser trop tard. */
+export const NIGHT_WAIT_MAX_MS = 90 * 60_000
+/** Si TTFL ne montre encore aucun pick, deuxième essai 7 min plus tard, pendant la même attente. */
+export const NIGHT_RETRY_MS = 7 * 60_000
 const REMEMBER_COOKIES = ['TTFLmail', 'TTFLhash']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -266,7 +272,9 @@ async function fetchStarts(day, fetchImpl) {
  * La nuit à relever : le dernier jour de deck dont la fermeture est passée depuis moins de 6 h, tant qu'elle n'est pas
  * faite. Le réseau (ESPN, pour connaître les coups d'envoi) n'est consulté que quand une fermeture est possible :
  * la veille avant 6 h, ou aujourd'hui après 12 h ; la réponse est gardée dans l'état. Sinon : aucun accès réseau.
- * `force` ignore ces limites. Renvoie { target, deadlines } (`deadlines` : ce qu'on vient d'apprendre).
+ * `force` ignore ces limites. Renvoie { target, wait, deadlines } (`deadlines` : ce qu'on vient d'apprendre).
+ * `target` n'est donné qu'à partir de 3 min après la fermeture ; avant, si elle est proche (moins de 90 min),
+ * `wait` = { day, deadline, until } dit jusqu'à quand attendre sur place.
  */
 export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fetch, force = false }) {
   const { day: today, hour } = parisParts(now)
@@ -286,7 +294,15 @@ export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fe
     }
     if (iso === 'none') continue
     const deadline = new Date(iso)
-    if (now < deadline) continue
+    const at = deadline.getTime() + NIGHT_DELAY_MS
+    if (now < deadline || (now.getTime() < at && !force)) {
+      // Pas encore : un passage qui tombe peu avant attend sur place (voir cmdRun) au lieu de repasser trop tard.
+      const finished = state.night && state.night.day === day && state.night.finished
+      if (!force && !finished && at - now.getTime() <= NIGHT_WAIT_MAX_MS) {
+        return { target: null, wait: { day, deadline: iso, until: new Date(at).toISOString() }, deadlines: learned }
+      }
+      continue
+    }
     // C'est la dernière fermeture passée : soit elle reste à relever, soit il n'y a rien à faire.
     const done = state.night && state.night.day === day ? state.night : { day, attempts: 0, finished: false }
     const over = done.finished || done.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - deadline.getTime() > NIGHT_WINDOW_MS
@@ -302,6 +318,9 @@ function withDeadlines(state, learned) {
   const keep = Object.keys(all).sort().slice(-4)
   return { ...state, deadlines: Object.fromEntries(keep.map((k) => [k, all[k]])) }
 }
+
+/** Heure de Paris, « 00:03 ». */
+const hm = (iso) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
 
 /** « 2026-12-09 » → « 9 déc. » */
 const shortDay = (day) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`))
@@ -324,8 +343,8 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
   const target = plan.target
   const known = withDeadlines(state, plan.deadlines)
   if (!daily.run && !target) {
-    log(`Rien à faire : ${daily.reason}.`)
-    return { ran: false, state: known }
+    log(plan.wait ? `Fermeture du deck à ${hm(plan.wait.deadline)} : relevé de la nuit à ${hm(plan.wait.until)}.` : `Rien à faire : ${daily.reason}.`)
+    return { ran: false, state: known, wait: plan.wait }
   }
 
   const { day } = parisParts(now)
@@ -374,6 +393,7 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
     return {
       ran: true,
       ok: true,
+      wait: plan.wait,
       state: {
         ...known,
         ...(daily.run ? { lastOk: day, attempts: { day, n: 0 }, lastResult: { at: now.toISOString(), picks } } : {}),
@@ -387,7 +407,7 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
     // Un échec de nuit n'est signalé qu'au dernier essai : le relevé du matin dira la même chose, sans réveiller personne.
     if (daily.run) await notify({ title: 'Relevé TTFL ✘', content: explain(e), bad: true })
     else if (lastNightTry) await notify({ title: 'Relevé de la nuit ✘', content: explain(e), quiet: true })
-    return { ran: true, ok: false, state: { ...known, ...(daily.run ? { attempts } : {}), ...(target ? { night } : {}) }, error: e }
+    return { ran: true, ok: false, wait: plan.wait, state: { ...known, ...(daily.run ? { attempts } : {}), ...(target ? { night } : {}) }, error: e }
   }
 }
 
@@ -467,7 +487,7 @@ const HELP = `TTFL 76ersFR — relevé des picks (Termux) v${VERSION}
   node releve-termux.mjs setup      installation guidée : code, cookies, planification, premier relevé
   node releve-termux.mjs run        un passage (fait par la tâche planifiée : relevé du matin, relevé de la nuit)
   node releve-termux.mjs run --force   relever maintenant, même si c'est déjà fait aujourd'hui
-  node releve-termux.mjs night on|off  active ou coupe le relevé de la nuit (juste après la fermeture du deck)
+  node releve-termux.mjs night on|off  active ou coupe le relevé de la nuit (3 min après la fermeture du deck)
   node releve-termux.mjs status     état : dernier relevé, tâche planifiée
   node releve-termux.mjs remove     annule la tâche planifiée
 
@@ -565,9 +585,10 @@ async function cmdSetup(dir, io = {}) {
   )
 
   const sched = await schedule(dir, config)
+  await primeWake()
   console.log(
     sched.ok
-      ? `Tâche planifiée : vérification ${periodText(sched.period)} ; relevé du matin (à partir de ${config.afterHour} h) et relevé de la nuit juste après la fermeture du deck.`
+      ? `Tâche planifiée : vérification ${periodText(sched.period)} ; relevé du matin (à partir de ${config.afterHour} h) et relevé de la nuit 3 min après la fermeture du deck.`
       : `⚠️ Planification impossible (Termux:API est-il installé ?) :\n${sched.out}`,
   )
 
@@ -575,7 +596,36 @@ async function cmdSetup(dir, io = {}) {
   return cmdRun(dir, { force: true, notify })
 }
 
-async function cmdRun(dir, { force = false, notify = makeNotifier() } = {}) {
+const wakeLock = (on) => run(on ? 'termux-wake-lock' : 'termux-wake-unlock', [])
+
+/**
+ * Prend puis rend le verrou d'éveil de Termux pendant que tu es devant l'écran : la première fois, Android peut demander
+ * d'autoriser Termux à ignorer l'optimisation de la batterie, ce qui permet ensuite d'attendre la fermeture du deck.
+ */
+async function primeWake() {
+  const r = await wakeLock(true)
+  await wakeLock(false)
+  if (r.ok) console.log('Si Android demande d’autoriser Termux à ignorer l’optimisation de la batterie, accepte : c’est ce qui permet au relevé de partir 3 min après la fermeture du deck.')
+}
+
+/** Le processus `pid` tourne-t-il encore ? */
+function alive(pid) {
+  if (!pid) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return !!(e && e.code === 'EPERM')
+  }
+}
+
+/**
+ * Un passage de la tâche planifiée. Quand la fermeture du deck approche (moins de 90 min), le passage reste sur place,
+ * téléphone éveillé (verrou de Termux), jusqu'à 3 min après la fermeture, puis relève : TTFL montre alors les picks de
+ * tout le monde. Si rien n'est encore visible, deuxième essai 7 min plus tard ; ensuite, les passages suivants prennent
+ * le relais. Un seul passage attend à la fois.
+ */
+export async function cmdRun(dir, { force = false, notify = makeNotifier(), fetchImpl = fetch, sleep = defaultSleep, clock = () => new Date(), wake = wakeLock, pause } = {}) {
   const p = paths(dir)
   trimLog(p.log)
   const config = readJson(p.config, null)
@@ -583,16 +633,50 @@ async function cmdRun(dir, { force = false, notify = makeNotifier() } = {}) {
     log('Pas de configuration : lance « node releve-termux.mjs setup ».')
     return 1
   }
-  const state = readJson(p.state, {})
-  const result = await runOnce({ config, state, parsers: loadParsers(join(dir, 'ttfl-releve.user.js')), notify, force, log })
-  if (result.ran || result.state !== state) writePrivate(p.state, JSON.stringify(result.state, null, 2))
-  if (result.ok) {
-    // TTFL peut renouveler les cookies « se souvenir de moi » : on garde les plus récents.
-    const next = { ...config, cookies: { ...config.cookies, ...result.cookies } }
-    if (result.cookieExpiresAt) next.cookieExpiresAt = result.cookieExpiresAt
-    writePrivate(p.config, JSON.stringify(next, null, 2))
+  const parsers = loadParsers(join(dir, 'ttfl-releve.user.js'))
+  const once = async (opts = {}) => {
+    const state = readJson(p.state, {})
+    const conf = readJson(p.config, config)
+    const result = await runOnce({ config: conf, state, parsers, notify, fetchImpl, now: clock(), log, pause, ...opts })
+    if (result.ran || result.state !== state) writePrivate(p.state, JSON.stringify(result.state, null, 2))
+    if (result.ok) {
+      // TTFL peut renouveler les cookies « se souvenir de moi » : on garde les plus récents.
+      const next = { ...conf, cookies: { ...conf.cookies, ...result.cookies } }
+      if (result.cookieExpiresAt) next.cookieExpiresAt = result.cookieExpiresAt
+      writePrivate(p.config, JSON.stringify(next, null, 2))
+    }
+    return result
   }
-  return result.ran && !result.ok ? 1 : 0
+
+  let result = await once({ force })
+  let code = result.ran && !result.ok ? 1 : 0
+  const wait = result.wait
+  if (!wait) return code
+
+  const state = readJson(p.state, {})
+  const other = state.waiting
+  if (other && other.day === wait.day && other.pid !== process.pid && alive(other.pid)) {
+    log(`Relevé de la nuit déjà en attente jusqu'à ${hm(other.until)}.`)
+    return code
+  }
+  writePrivate(p.state, JSON.stringify({ ...state, waiting: { day: wait.day, until: wait.until, pid: process.pid } }, null, 2))
+  await wake(true)
+  try {
+    log(`Attente jusqu'à ${hm(wait.until)}, téléphone éveillé.`)
+    await sleep(Math.max(0, Date.parse(wait.until) - clock().getTime()))
+    result = await once()
+    const night = result.state && result.state.night
+    if (result.ran && night && night.day === wait.day && !night.finished) {
+      await sleep(NIGHT_RETRY_MS)
+      result = await once()
+    }
+    code = result.ran && !result.ok ? 1 : 0
+  } finally {
+    const { waiting, ...rest } = readJson(p.state, {})
+    writePrivate(p.state, JSON.stringify(rest, null, 2))
+    await wake(false)
+  }
+  return code
 }
 
 async function cmdStatus(dir) {
@@ -607,6 +691,7 @@ async function cmdStatus(dir) {
     console.log(`Cookies TTFL : ${left === undefined ? 'expiration inconnue' : left > 0 ? `expirent dans ${left} jour(s)` : 'expirés'}`)
   }
   console.log(`Dernier relevé réussi : ${state.lastOk || 'jamais'}`)
+  if (state.waiting) console.log(`Relevé de la nuit en attente jusqu'à ${hm(state.waiting.until)}.`)
   if (state.night) {
     const n = state.night
     console.log(`Dernière nuit : ${n.day} — ${n.found ? `${n.found} pick(s) reçu(s)` : n.finished ? 'TTFL n’affichait aucun pick' : 'en attente'} (${n.attempts} essai(s))`)
@@ -631,6 +716,7 @@ async function cmdNight(dir, flag) {
   const next = { ...config, night: flag === 'on' }
   writePrivate(p.config, JSON.stringify(next, null, 2))
   const sched = await schedule(dir, next)
+  if (flag === 'on') await primeWake()
   const word = flag === 'on' ? 'activé' : 'coupé'
   console.log(
     sched.ok

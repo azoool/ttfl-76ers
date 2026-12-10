@@ -174,7 +174,7 @@ export function SyncCard({ team }: { team: TeamApi }) {
         <p>
           Chrome sur téléphone n’accepte pas les scripts. Cette version tourne dans l’appli <strong>Termux</strong>, toute seule
           en arrière-plan, et te notifie à chaque relevé : réussi ou non. Un relevé le matin, et un autre{' '}
-          <strong>juste après la fermeture du deck</strong> pour alimenter la section « Direct » de la page Disponibles (une
+          <strong>3 min après la fermeture du deck</strong> (minuit, ou le premier match s’il commence avant) pour alimenter la section « Direct » de la page Disponibles (une
           notification discrète te dit combien de picks de la nuit ont été reçus).
         </p>
         <div className="notice warn">
@@ -246,16 +246,17 @@ export function SyncCard({ team }: { team: TeamApi }) {
           <li>Le premier relevé part tout de suite : une notification ✔ ou ✘ confirme que tout fonctionne.</li>
         </ol>
         <p className="muted small">
-          Ensuite, un relevé par jour à partir de l’heure choisie, plus un relevé de la nuit (4 essais au plus, dans les 6 h
-          qui suivent la fermeture du deck). Le téléphone se réveille alors toutes les 30 min, sans rien lire quand il n’y a rien
-          à faire. Commandes utiles dans <code>~/ttfl-releve</code> : <code>node releve-termux.mjs status</code>,{' '}
+          Ensuite, un relevé par jour à partir de l’heure choisie, plus un relevé de la nuit 3 min après la fermeture du deck
+          (4 essais au plus, dans les 6 h qui suivent). Le téléphone se réveille toutes les 30 min, sans rien lire quand il n’y a
+          rien à faire ; dans l’heure et demie qui précède la fermeture, il reste éveillé pour relever à la bonne minute. Si
+          Android demande d’autoriser Termux à ignorer l’optimisation de la batterie, accepte. Commandes utiles dans <code>~/ttfl-releve</code> : <code>node releve-termux.mjs status</code>,{' '}
           <code>node releve-termux.mjs run --force</code> (relever maintenant), <code>node releve-termux.mjs night off</code>{' '}
           (couper le relevé de la nuit et revenir à un passage toutes les 3 h), <code>node releve-termux.mjs remove</code>{' '}
           (arrêter). Lecture seule sur TTFL, avec un petit délai entre les pages. TTFL limite les usages automatisés dans ses
           CGU : prévenir TrashTalk (ttfl@trashtalk.co) est conseillé.
         </p>
         <p className="muted small">
-          <strong>Déjà installé ?</strong> Pour passer au relevé de la nuit : <code>cd ~/ttfl-releve</code>, recopie le programme
+          <strong>Déjà installé ?</strong> Pour avoir le relevé de la nuit à la bonne minute : <code>cd ~/ttfl-releve</code>, recopie le programme
           avec <code>{`curl -fsSLO ${new URL('releve-termux.mjs', base).href}`}</code>, puis lance{' '}
           <code>node releve-termux.mjs night on</code>.
         </p>

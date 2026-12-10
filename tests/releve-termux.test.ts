@@ -482,9 +482,16 @@ describe('nightTarget', () => {
     expect(espn.asked).toEqual(['20261209'])
   })
 
-  it('avant la fermeture : rien', async () => {
-    const res = await nightTarget({ state: {}, now: new Date('2026-12-09T22:30:00Z'), fetchImpl: fakeEspn(GAMES).fetchImpl })
-    expect(res.target).toBeNull()
+  it('avant la fermeture : pas de relevé ; si elle est proche, attendre jusqu’à 3 min après', async () => {
+    const at = (iso: string, force = false) => nightTarget({ state: {}, now: new Date(iso), fetchImpl: fakeEspn(GAMES).fetchImpl, force })
+    const wait = { day: '2026-12-09', deadline: '2026-12-09T23:00:00.000Z', until: '2026-12-09T23:03:00.000Z' }
+    expect(await at('2026-12-09T22:30:00Z')).toMatchObject({ target: null, wait }) // 23 h 30 à Paris
+    expect(await at('2026-12-09T23:01:00Z')).toMatchObject({ target: null, wait }) // fermé depuis 1 min : encore 2 min
+    expect((await at('2026-12-09T23:03:00Z')).target).toMatchObject({ day: '2026-12-09' })
+    expect((await at('2026-12-09T23:01:00Z', true)).target).toMatchObject({ day: '2026-12-09' }) // lancement forcé : tout de suite
+    const far = await at('2026-12-09T20:00:00Z') // 21 h : plus de 90 min avant
+    expect(far.target).toBeNull()
+    expect(far.wait).toBeUndefined()
   })
 
   it('un jour avec un match avant minuit ferme à son coup d’envoi : relevé dans l’après-midi', async () => {
@@ -662,5 +669,70 @@ describe('commande night', () => {
     expect(jobPeriod({ night: false })).toBe(3 * 3_600_000)
     expect(jobPeriod({ night: true })).toBe(30 * 60_000)
     expect(jobPeriod({})).toBe(30 * 60_000) // les installations existantes passent au relevé de la nuit par défaut
+  })
+})
+
+describe('cmdRun : attente de la fermeture du deck', () => {
+  const setup = async (state: object) => {
+    const { copyFileSync, mkdtempSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const dir = mkdtempSync(join(tmpdir(), 'ttfl-wait-'))
+    writeFileSync(join(dir, 'config.json'), JSON.stringify(config({ night: true })))
+    writeFileSync(join(dir, 'state.json'), JSON.stringify(state))
+    copyFileSync(join(__dirname, '..', 'public', 'ttfl-releve.user.js'), join(dir, 'ttfl-releve.user.js'))
+    let t = new Date('2026-12-09T22:30:00Z').getTime() // 23 h 30 à Paris, fermeture à minuit
+    const sleeps: number[] = []
+    const wakes: boolean[] = []
+    const io = {
+      clock: () => new Date(t),
+      sleep: async (ms: number) => {
+        sleeps.push(ms)
+        t += ms
+      },
+      wake: async (on: boolean) => void wakes.push(on),
+    }
+    const readState = async () => JSON.parse((await import('node:fs')).readFileSync(join(dir, 'state.json'), 'utf8'))
+    return { dir, io, sleeps, wakes, readState }
+  }
+  const quietly = async <T>(fn: () => Promise<T>) => {
+    const quiet = console.log
+    console.log = () => {}
+    try {
+      return await fn()
+    } finally {
+      console.log = quiet
+    }
+  }
+
+  it('attend, téléphone éveillé, jusqu’à 3 min après la fermeture, puis relève', async () => {
+    const { dir, io, sleeps, wakes, readState } = await setup({ lastOk: '2026-12-09' })
+    const net = fakeNetwork({ tonight: '2026-12-09' })
+    const n = notifier()
+    const code = await quietly(() => termux.cmdRun(dir, { ...io, fetchImpl: net.fetchImpl, notify: n.notify, pause: 0 }))
+    expect(code).toBe(0)
+    expect(sleeps).toEqual([33 * 60_000])
+    expect(wakes).toEqual([true, false])
+    const state = await readState()
+    expect(state.night).toMatchObject({ day: '2026-12-09', attempts: 1, finished: true, found: 3 })
+    expect(state.waiting).toBeUndefined()
+    expect(n.sent.map((x) => x.title)).toEqual(['Relevé de la nuit ✔'])
+  })
+
+  it('si TTFL ne montre encore rien, deuxième essai 7 min plus tard', async () => {
+    const { dir, io, sleeps, readState } = await setup({ lastOk: '2026-12-09' })
+    const net = fakeNetwork()
+    await quietly(() => termux.cmdRun(dir, { ...io, fetchImpl: net.fetchImpl, notify: notifier().notify, pause: 0 }))
+    expect(sleeps).toEqual([33 * 60_000, 7 * 60_000])
+    expect((await readState()).night).toMatchObject({ day: '2026-12-09', attempts: 2, finished: false, found: 0 })
+  })
+
+  it('un seul passage attend à la fois', async () => {
+    const waiting = { day: '2026-12-09', until: '2026-12-09T23:03:00.000Z', pid: process.ppid }
+    const { dir, io, sleeps, wakes, readState } = await setup({ lastOk: '2026-12-09', waiting })
+    await quietly(() => termux.cmdRun(dir, { ...io, fetchImpl: fakeNetwork().fetchImpl, notify: notifier().notify, pause: 0 }))
+    expect(sleeps).toEqual([])
+    expect(wakes).toEqual([])
+    expect((await readState()).waiting).toEqual(waiting)
   })
 })
