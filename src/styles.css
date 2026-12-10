@@ -500,6 +500,20 @@ select {
   font-size: 0.75rem;
   color: var(--muted);
 }
+.night-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 4px 0 2px;
+  border-top: 2px solid var(--border);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.night-total-score {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
 .night-foot {
   margin: 2px 0;
   font-size: 0.7rem;

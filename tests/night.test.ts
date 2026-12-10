@@ -281,3 +281,19 @@ describe('affichage compact', () => {
     expect(compactClock('Delayed')).toBe('Delayed')
   })
 })
+
+describe('teamTotal', () => {
+  it('additionne score × membres, double pour un bonus x2, ignore les joueurs sans score', async () => {
+    const { teamTotal } = await import('../src/lib/night')
+    const g = (score: number | undefined, x2s: boolean[]) => ({
+      key: String(Math.random()),
+      player: 'X',
+      members: x2s.map((x2, i) => ({ id: String(i), name: String(i), x2 })),
+      score,
+      played: true,
+      minutes: 30,
+    })
+    expect(teamTotal([g(47, [false, false, false]), g(20, [true]), g(undefined, [false]), g(-3, [false])])).toBe(47 * 3 + 40 - 3)
+    expect(teamTotal([])).toBe(0)
+  })
+})

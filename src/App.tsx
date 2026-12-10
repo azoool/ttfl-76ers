@@ -106,7 +106,12 @@ export default function App() {
                 {team.error && <span className="syncbar-error"> — {team.error}</span>}
               </p>
             )}
-            <NightSection members={members} inTeam={inTeam} onRefresh={() => void team.refresh()} />
+            <NightSection
+              members={members}
+              inTeam={inTeam}
+              onRefresh={() => void team.refresh()}
+              teamName={inTeam ? team.teamName : undefined}
+            />
             <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />
           </>
         )}

@@ -302,3 +302,16 @@ export function compactClock(detail: string | undefined): string {
   if (/^end of (\d*)OT$/i.test(d)) return 'Fin prol.'
   return d
 }
+
+/**
+ * Total de l'équipe pour la nuit : score de chaque joueur × nombre de membres qui l'ont pické, compté double pour
+ * un membre qui a joué son bonus x2 (TTFL affiche alors le score doublé). Les joueurs sans score ne comptent pas.
+ */
+export function teamTotal(groups: PickGroup[]): number {
+  let total = 0
+  for (const g of groups) {
+    if (g.score === undefined) continue
+    for (const m of g.members) total += g.score * (m.x2 ? 2 : 1)
+  }
+  return total
+}

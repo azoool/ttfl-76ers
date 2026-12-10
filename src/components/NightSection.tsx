@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNight } from '../hooks/useNight'
 import { formatDayFr } from '../lib/dates'
 import { parisTime } from '../lib/deck'
-import { compactClock, gamesSummary, shortName, type NightPhase, type PickGroup } from '../lib/night'
+import { compactClock, gamesSummary, shortName, teamTotal, type NightPhase, type PickGroup } from '../lib/night'
 
 interface Props {
   members: { id: string; name: string; picks: { date: string; player: string; score?: number | null; x2?: boolean }[] }[]
@@ -10,6 +10,8 @@ interface Props {
   inTeam: boolean
   /** relit les picks de l'équipe : appelé de temps en temps tant que des picks de la nuit manquent */
   onRefresh?: () => void
+  /** nom de l'équipe, pour la ligne du total */
+  teamName?: string
 }
 
 /** Une ligne : heure du coup d'envoi, chrono court en rouge pendant le match, « Terminé » ensuite. */
@@ -28,7 +30,7 @@ const TITLE: Record<NightPhase, string> = { before: 'Direct', live: 'Direct', re
  * Les picks de l'équipe pour la nuit : en direct dès la fermeture du deck, puis résultats une fois
  * tous les matchs terminés. Les membres qui ont pické le même joueur sont regroupés : « 47 × 3 ».
  */
-export function NightSection({ members, inTeam, onRefresh }: Props) {
+export function NightSection({ members, inTeam, onRefresh, teamName }: Props) {
   const { view, failed } = useNight(members)
   const [open, setOpen] = useState<string>()
   const live = !!view && view.night.phase !== 'results'
@@ -98,6 +100,12 @@ export function NightSection({ members, inTeam, onRefresh }: Props) {
             )
           })}
         </ul>
+      )}
+      {groups.length > 0 && (
+        <div className="night-total">
+          <span>Total{teamName ? ` ${teamName}` : ''}</span>
+          <span className="night-total-score">{teamTotal(groups)}</span>
+        </div>
       )}
 
       {missing.length > 0 && groups.length > 0 && <p className="night-foot">Pick pas encore reçu : {missing.join(', ')}.</p>}
