@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.2.0'
+export const VERSION = '1.3.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 const SUPABASE_URL = 'https://kyrzethmknbiwxmkcyet.supabase.co'
@@ -148,8 +148,36 @@ const rowsOf = (document) => {
   return [...table.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()))
 }
 
-/** Lit TTFL (≈ 12 pages, espacées) et prépare l'envoi : même enchaînement que le script du navigateur. */
-export async function collect({ jar, fetchImpl }, parsers, { pause = 600, sleep = defaultSleep } = {}) {
+/**
+ * « Austin Reaves (0 pts) » → « Austin Reaves » : le dernier pick qu'affiche la page équipe de TTFL pour chaque membre.
+ * Avant la fermeture du deck, TTFL n'y montre que « (0 pts) » : rien à lire.
+ */
+export function parseLastPick(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim()
+  const player = t.replace(/\s*\(\s*-?\d+\s*pts?\s*\)\s*$/i, '').trim()
+  return player || null
+}
+
+/** Dernier pick affiché par membre sur la page équipe (pseudo en minuscules → joueur). */
+function lastPicks(teamDoc) {
+  const out = {}
+  for (const li of teamDoc.querySelectorAll('li.member-item')) {
+    const a = li.querySelector('.rk-name a')
+    const last = li.querySelector('.rk-lastpick')
+    if (!a || !last) continue
+    const name = a.textContent.replace(/\s+/g, ' ').trim().toLowerCase()
+    const player = parseLastPick(last.textContent)
+    if (name && player && !out[name]) out[name] = player
+  }
+  return out
+}
+
+/**
+ * Lit TTFL (≈ 12 pages, espacées) et prépare l'envoi : même enchaînement que le script du navigateur.
+ * `night` = { day } : relevé de la nuit. TTFL montre le pick de chacun sur la page équipe dès la fermeture du deck,
+ * bien avant les profils : il est ajouté, daté de ce jour de deck, pour les membres qui n'en ont pas encore.
+ */
+export async function collect({ jar, fetchImpl }, parsers, { pause = 600, sleep = defaultSleep, night } = {}) {
   const get = async (query) => {
     const { html } = await ttflFetch(`${TTFL}/${query}`, { jar, fetchImpl })
     return parseHTML(html).document
@@ -181,7 +209,17 @@ export async function collect({ jar, fetchImpl }, parsers, { pause = 600, sleep 
     await sleep(pause)
     others.push({ name: member.name, picks: parsers.parsePicksTable(rowsOf(await get(`?tpl=halloffame&ttpl=${member.id}`))) })
   }
-  return parsers.buildPayload({ name: ownName, picks: mine }, others)
+  const payload = parsers.buildPayload({ name: ownName, picks: mine }, others)
+  if (night && night.day) {
+    const tonight = lastPicks(teamDoc)
+    for (const m of payload) {
+      const player = tonight[m.name.toLowerCase()]
+      if (player && !(m.picks || []).some((p) => p.date === night.day)) {
+        m.picks = [{ date: night.day, player, score: null, x2: false }, ...(m.picks || [])]
+      }
+    }
+  }
+  return payload
 }
 
 /** Envoi à l'appli d'équipe (fonction sync_team_picks de Supabase), avec le code de synchronisation. */
@@ -353,7 +391,7 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
   const lastNightTry = !!target && night.attempts >= NIGHT_MAX_ATTEMPTS
   const jar = createJar(config.cookies)
   try {
-    const payload = await collect({ jar, fetchImpl }, parsers, { sleep, pause })
+    const payload = await collect({ jar, fetchImpl }, parsers, { sleep, pause, night: target ? { day: target.day } : undefined })
     const result = await send(config.token, payload, { fetchImpl })
 
     // Date d'expiration des cookies : celle que TTFL vient d'annoncer, sinon celle saisie à l'installation.

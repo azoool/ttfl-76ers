@@ -17,6 +17,10 @@ const member = (id: number, name: string) =>
 // la page équipe liste les membres dans plusieurs classements : chacun apparaît plusieurs fois
 const TEAM = `<ul>${[111, 222, 333].map((id, i) => member(id, ['Alice', 'Bob', 'Carl'][i])).join('')}</ul><ul>${[222, 111, 333].map((id) => member(id, { 111: 'Alice', 222: 'Bob', 333: 'Carl' }[id]!)).join('')}</ul>`
 const OWN = '<h1>Fiche joueur</h1><h2>Alice</h2>'
+/** Page équipe après la fermeture du deck : TTFL y montre le pick de la nuit de chacun (« Joueur (0 pts) »). */
+const TONIGHT_PICKS: Record<string, string> = { '111': 'Austin Reaves', '222': 'Stephen Curry', '333': 'Anthony Davis' }
+const TEAM_AFTER_DEADLINE = TEAM.replace(/ttpl=(\d+)">([^<]*)<\/a><\/span><\/li>/g, (_m, id: string, name: string) => `ttpl=${id}">${name}</a></span><div class="rk-block rk-block--pick"><span class="rk-lastpick"> ${TONIGHT_PICKS[id]} (0 pts) </span></div></li>`)
+const TEAM_BEFORE_DEADLINE = TEAM.replace(/<\/a><\/span><\/li>/g, '</a></span><div class="rk-block rk-block--pick"><span class="rk-lastpick"> (0 pts) </span></div></li>')
 const profile = (rows: string[][]) =>
   `<table><tr><th>Date</th><th>Joueur</th><th>TTFL</th><th>x2</th></tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`
 const HISTORY = `<table>
@@ -36,7 +40,7 @@ const PROFILE_ROWS: Record<string, string[][]> = {
 const frDate = (iso: string) => iso.split('-').reverse().join('-')
 
 /** `tonight` : jour de deck dont TTFL montre déjà le pick de chaque membre (sinon, il le cache). */
-function fakeTtfl({ rememberOk = true, renew = false, tonight }: { rememberOk?: boolean; renew?: boolean; tonight?: string } = {}) {
+function fakeTtfl({ rememberOk = true, renew = false, tonight, teamPage = TEAM }: { rememberOk?: boolean; renew?: boolean; tonight?: string; teamPage?: string } = {}) {
   const sessions = new Set<string>()
   const requested: string[] = []
   let counter = 0
@@ -69,7 +73,7 @@ function fakeTtfl({ rememberOk = true, renew = false, tonight }: { rememberOk?: 
       ? HISTORY.replace('</table>', `<tr><td>${tonight}</td><td>Jayson Tatum</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>non</td></tr></table>`)
       : HISTORY
     const rows = ttpl ? [...(tonight ? [[frDate(tonight), 'Jayson Tatum', '', '']] : []), ...PROFILE_ROWS[ttpl]] : []
-    const body = tpl === 'team' ? TEAM : tpl === 'historique' ? history : tpl === 'halloffame' ? (ttpl ? profile(rows) : OWN) : '<html>Accueil</html>'
+    const body = tpl === 'team' ? teamPage : tpl === 'historique' ? history : tpl === 'halloffame' ? (ttpl ? profile(rows) : OWN) : '<html>Accueil</html>'
     return new Response(body, { status: 200 })
   }
   return { fetchImpl, requested }
@@ -734,5 +738,39 @@ describe('cmdRun : attente de la fermeture du deck', () => {
     expect(sleeps).toEqual([])
     expect(wakes).toEqual([])
     expect((await readState()).waiting).toEqual(waiting)
+  })
+})
+
+describe('pick de la nuit lu sur la page équipe', () => {
+  it('parseLastPick : le joueur, sans les points ; rien tant que TTFL le cache', () => {
+    expect(termux.parseLastPick(' Austin Reaves (0 pts) ')).toBe('Austin Reaves')
+    expect(termux.parseLastPick('Nikola Jokić (54 pts)')).toBe('Nikola Jokić')
+    expect(termux.parseLastPick('Karl-Anthony Towns (-3 pts)')).toBe('Karl-Anthony Towns')
+    expect(termux.parseLastPick(' (0 pts) ')).toBeNull()
+    expect(termux.parseLastPick('')).toBeNull()
+  })
+
+  it('relevé de la nuit : les picks de la page équipe sont envoyés, datés du jour de deck', async () => {
+    const net = fakeNetwork({ teamPage: TEAM_AFTER_DEADLINE })
+    const n = notifier()
+    const r = await runOnce({ config: config(), parsers, fetchImpl: net.fetchImpl, notify: n.notify, now: NIGHT, sleep: instant, pause: 0 })
+    expect(r.state.night).toMatchObject({ day: '2026-12-09', finished: true, found: 3 })
+    const sent = net.supa.calls[0].body.p_members.map((m) => [m.name, (m.picks as Array<{ date: string; player: string }>)[0]])
+    expect(sent).toEqual([
+      ['Alice', { date: '2026-12-09', player: 'Austin Reaves', score: null, x2: false }],
+      ['Bob', { date: '2026-12-09', player: 'Stephen Curry', score: null, x2: false }],
+      ['Carl', { date: '2026-12-09', player: 'Anthony Davis', score: null, x2: false }],
+    ])
+  })
+
+  it('avant la fermeture (« (0 pts) ») ou hors relevé de la nuit : rien n’est ajouté', async () => {
+    const before = fakeNetwork({ teamPage: TEAM_BEFORE_DEADLINE })
+    const r = await runOnce({ config: config(), parsers, fetchImpl: before.fetchImpl, notify: notifier().notify, now: NIGHT, sleep: instant, pause: 0 })
+    expect(r.state.night).toMatchObject({ found: 0, finished: false })
+    const morning = fakeNetwork({ teamPage: TEAM_AFTER_DEADLINE })
+    await runOnce({ config: config(), parsers, fetchImpl: morning.fetchImpl, notify: notifier().notify, now: MORNING, sleep: instant, pause: 0 })
+    const dates = morning.supa.calls[0].body.p_members.flatMap((m) => (m.picks as Array<{ date: string }>).map((p) => p.date))
+    expect(dates).not.toContain('2026-11-24')
+    expect(dates.every((d) => d <= '2026-11-18')).toBe(true)
   })
 })
