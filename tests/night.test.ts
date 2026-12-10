@@ -239,9 +239,18 @@ describe('groupPicks', () => {
     expect(groups.map((g) => g.player)).toEqual(['Jayson Tatum', 'Jalen Johnson'])
   })
 
-  it('garde le score officiel relevé quand le box score manque', () => {
-    const groups = groupPicks([pick('A', 'Victor Wembanyama', { officialScore: 53 })], games, teamOf, new Map())
+  it('garde le score officiel relevé quand le box score manque, une fois le match fini', () => {
+    const over = [games[0], game('2', SAS, MEM, '2026-12-11T01:30:00Z', 'post')]
+    const groups = groupPicks([pick('A', 'Victor Wembanyama', { officialScore: 53 })], over, teamOf, new Map())
     expect(groups[0].score).toBe(53)
+  })
+
+  it('ignore le « 0 » que TTFL affiche avant ou pendant le match', () => {
+    for (const state of ['pre', 'in'] as const) {
+      const notOver = [games[0], game('2', SAS, MEM, '2026-12-11T01:30:00Z', state)]
+      const groups = groupPicks([pick('A', 'Victor Wembanyama', { officialScore: 0 })], notOver, teamOf, new Map())
+      expect(groups[0].score).toBeUndefined()
+    }
   })
 
   it('signale le bonus x2 de chaque membre', () => {

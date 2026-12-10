@@ -243,9 +243,11 @@ export function groupPicks(
     if (typeof p.officialScore === 'number') g.official = p.officialScore
   }
 
+  // Le score relevé sur TTFL ne sert qu'une fois le match fini (ou s'il est introuvable) : juste après la fermeture
+  // du deck, TTFL affiche déjà le pick du soir avec un score de 0, qui n'est pas un vrai score.
   const list = [...groups.values()].map(({ official, ...g }) => ({
     ...g,
-    score: g.score ?? official,
+    score: g.score ?? (!g.game || g.game.state === 'post' ? official : undefined),
   }))
   return list.sort((a, b) => {
     if (a.score !== b.score) {
