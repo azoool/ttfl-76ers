@@ -70,7 +70,7 @@ export function NightSection({ members, inTeam, onRefresh, teamName }: Props) {
           {groups.map((g) => {
             const st = status(g)
             const shown = open === g.key
-            const who = g.members.map((m) => (m.x2 ? `${m.name} (x2)` : m.name)).join(', ')
+            const who = g.members.map((m) => m.name).join(', ')
             return (
               <li key={g.key}>
                 <button
@@ -87,7 +87,6 @@ export function NightSection({ members, inTeam, onRefresh, teamName }: Props) {
                   )}
                   <span className="night-name">
                     {shortName(g.player)}
-                    {g.members.some((m) => m.x2) && <span className="night-x2"> x2</span>}
                   </span>
                   <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
                   <span className="night-score">

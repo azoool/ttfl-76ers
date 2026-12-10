@@ -283,7 +283,7 @@ describe('affichage compact', () => {
 })
 
 describe('teamTotal', () => {
-  it('additionne score × membres, double pour un bonus x2, ignore les joueurs sans score', async () => {
+  it('additionne score × membres, sans tenir compte du bonus x2, et ignore les joueurs sans score', async () => {
     const { teamTotal } = await import('../src/lib/night')
     const g = (score: number | undefined, x2s: boolean[]) => ({
       key: String(Math.random()),
@@ -293,7 +293,7 @@ describe('teamTotal', () => {
       played: true,
       minutes: 30,
     })
-    expect(teamTotal([g(47, [false, false, false]), g(20, [true]), g(undefined, [false]), g(-3, [false])])).toBe(47 * 3 + 40 - 3)
+    expect(teamTotal([g(47, [false, true, false]), g(20, [true]), g(undefined, [false]), g(-3, [false])])).toBe(47 * 3 + 20 - 3)
     expect(teamTotal([])).toBe(0)
   })
 })

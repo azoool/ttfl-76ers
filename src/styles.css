@@ -470,11 +470,6 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.night-x2 {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--accent);
-}
 .night-status {
   font-size: 0.7rem;
   color: var(--muted);
