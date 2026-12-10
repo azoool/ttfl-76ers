@@ -149,16 +149,19 @@ const rowsOf = (document) => {
 }
 
 /**
- * « Austin Reaves (0 pts) » → « Austin Reaves » : le dernier pick qu'affiche la page équipe de TTFL pour chaque membre.
- * Avant la fermeture du deck, TTFL n'y montre que « (0 pts) » : rien à lire.
+ * « Austin Reaves (0 pts) » → { player: 'Austin Reaves', x2: false } ; « Nikola Jokić (0*2=0 pts) » → x2 : true.
+ * C'est le dernier pick qu'affiche la page équipe de TTFL pour chaque membre. Avant la fermeture du deck, TTFL n'y
+ * montre que « (0 pts) » : rien à lire (null).
  */
 export function parseLastPick(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim()
-  const player = t.replace(/\s*\(\s*-?\d+\s*pts?\s*\)\s*$/i, '').trim()
-  return player || null
+  const m = /\s*\(([^()]*pts?)\s*\)\s*$/i.exec(t)
+  const player = (m ? t.slice(0, m.index) : t).trim()
+  if (!player) return null
+  return { player, x2: !!m && /\*\s*2\s*=/.test(m[1]) }
 }
 
-/** Dernier pick affiché par membre sur la page équipe (pseudo en minuscules → joueur). */
+/** Dernier pick affiché par membre sur la page équipe (pseudo en minuscules → { player, x2 }). */
 function lastPicks(teamDoc) {
   const out = {}
   for (const li of teamDoc.querySelectorAll('li.member-item')) {
@@ -166,8 +169,8 @@ function lastPicks(teamDoc) {
     const last = li.querySelector('.rk-lastpick')
     if (!a || !last) continue
     const name = a.textContent.replace(/\s+/g, ' ').trim().toLowerCase()
-    const player = parseLastPick(last.textContent)
-    if (name && player && !out[name]) out[name] = player
+    const pick = parseLastPick(last.textContent)
+    if (name && pick && !out[name]) out[name] = pick
   }
   return out
 }
@@ -213,9 +216,9 @@ export async function collect({ jar, fetchImpl }, parsers, { pause = 600, sleep 
   if (night && night.day) {
     const tonight = lastPicks(teamDoc)
     for (const m of payload) {
-      const player = tonight[m.name.toLowerCase()]
-      if (player && !(m.picks || []).some((p) => p.date === night.day)) {
-        m.picks = [{ date: night.day, player, score: null, x2: false }, ...(m.picks || [])]
+      const pick = tonight[m.name.toLowerCase()]
+      if (pick && !(m.picks || []).some((p) => p.date === night.day)) {
+        m.picks = [{ date: night.day, player: pick.player, score: null, x2: pick.x2 }, ...(m.picks || [])]
       }
     }
   }

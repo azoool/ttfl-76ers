@@ -18,8 +18,8 @@ const member = (id: number, name: string) =>
 const TEAM = `<ul>${[111, 222, 333].map((id, i) => member(id, ['Alice', 'Bob', 'Carl'][i])).join('')}</ul><ul>${[222, 111, 333].map((id) => member(id, { 111: 'Alice', 222: 'Bob', 333: 'Carl' }[id]!)).join('')}</ul>`
 const OWN = '<h1>Fiche joueur</h1><h2>Alice</h2>'
 /** Page équipe après la fermeture du deck : TTFL y montre le pick de la nuit de chacun (« Joueur (0 pts) »). */
-const TONIGHT_PICKS: Record<string, string> = { '111': 'Austin Reaves', '222': 'Stephen Curry', '333': 'Anthony Davis' }
-const TEAM_AFTER_DEADLINE = TEAM.replace(/ttpl=(\d+)">([^<]*)<\/a><\/span><\/li>/g, (_m, id: string, name: string) => `ttpl=${id}">${name}</a></span><div class="rk-block rk-block--pick"><span class="rk-lastpick"> ${TONIGHT_PICKS[id]} (0 pts) </span></div></li>`)
+const TONIGHT_PICKS: Record<string, string> = { '111': 'Austin Reaves (0 pts)', '222': 'Stephen Curry (0*2=0 pts)', '333': 'Anthony Davis (0 pts)' }
+const TEAM_AFTER_DEADLINE = TEAM.replace(/ttpl=(\d+)">([^<]*)<\/a><\/span><\/li>/g, (_m, id: string, name: string) => `ttpl=${id}">${name}</a></span><div class="rk-block rk-block--pick"><span class="rk-lastpick"> ${TONIGHT_PICKS[id]} </span></div></li>`)
 const TEAM_BEFORE_DEADLINE = TEAM.replace(/<\/a><\/span><\/li>/g, '</a></span><div class="rk-block rk-block--pick"><span class="rk-lastpick"> (0 pts) </span></div></li>')
 const profile = (rows: string[][]) =>
   `<table><tr><th>Date</th><th>Joueur</th><th>TTFL</th><th>x2</th></tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`
@@ -743,9 +743,11 @@ describe('cmdRun : attente de la fermeture du deck', () => {
 
 describe('pick de la nuit lu sur la page équipe', () => {
   it('parseLastPick : le joueur, sans les points ; rien tant que TTFL le cache', () => {
-    expect(termux.parseLastPick(' Austin Reaves (0 pts) ')).toBe('Austin Reaves')
-    expect(termux.parseLastPick('Nikola Jokić (54 pts)')).toBe('Nikola Jokić')
-    expect(termux.parseLastPick('Karl-Anthony Towns (-3 pts)')).toBe('Karl-Anthony Towns')
+    expect(termux.parseLastPick(' Austin Reaves (0 pts) ')).toEqual({ player: 'Austin Reaves', x2: false })
+    expect(termux.parseLastPick('Nikola Jokić (54 pts)')).toEqual({ player: 'Nikola Jokić', x2: false })
+    expect(termux.parseLastPick('Karl-Anthony Towns (-3 pts)')).toEqual({ player: 'Karl-Anthony Towns', x2: false })
+    expect(termux.parseLastPick('Nikola Jokić (0*2=0 pts)')).toEqual({ player: 'Nikola Jokić', x2: true })
+    expect(termux.parseLastPick('Nikola Jokić (31*2=62 pts)')).toEqual({ player: 'Nikola Jokić', x2: true })
     expect(termux.parseLastPick(' (0 pts) ')).toBeNull()
     expect(termux.parseLastPick('')).toBeNull()
   })
@@ -758,7 +760,7 @@ describe('pick de la nuit lu sur la page équipe', () => {
     const sent = net.supa.calls[0].body.p_members.map((m) => [m.name, (m.picks as Array<{ date: string; player: string }>)[0]])
     expect(sent).toEqual([
       ['Alice', { date: '2026-12-09', player: 'Austin Reaves', score: null, x2: false }],
-      ['Bob', { date: '2026-12-09', player: 'Stephen Curry', score: null, x2: false }],
+      ['Bob', { date: '2026-12-09', player: 'Stephen Curry', score: null, x2: true }],
       ['Carl', { date: '2026-12-09', player: 'Anthony Davis', score: null, x2: false }],
     ])
   })
