@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNight } from '../hooks/useNight'
 import { formatDayFr } from '../lib/dates'
 import { parisTime } from '../lib/deck'
-import { gamesSummary, type NightPhase, type PickGroup } from '../lib/night'
+import { compactClock, gamesSummary, shortName, type NightPhase, type PickGroup } from '../lib/night'
 
 interface Props {
   members: { id: string; name: string; picks: { date: string; player: string; score?: number | null; x2?: boolean }[] }[]
@@ -12,13 +12,14 @@ interface Props {
   onRefresh?: () => void
 }
 
+/** Une ligne : heure du coup d'envoi, chrono court en rouge pendant le match, « Terminé » ensuite. */
 function status(g: PickGroup): { text: string; live: boolean } | null {
   const game = g.game
   if (!game) return null
-  if (game.state === 'pre') return { text: `Coup d’envoi à ${parisTime(game.startUtc)}`, live: false }
+  if (game.state === 'pre') return { text: parisTime(game.startUtc), live: false }
   const idle = !g.played || g.minutes === 0
-  if (game.state === 'in') return { text: `${game.detail ?? 'En cours'}${idle ? ' · pas encore entré' : ''}`, live: true }
-  return { text: `Terminé${idle ? ' · n’a pas joué' : ''}`, live: false }
+  if (game.state === 'in') return { text: idle ? 'Pas entré' : compactClock(game.detail), live: !idle }
+  return { text: idle ? 'Pas joué' : 'Terminé', live: false }
 }
 
 const TITLE: Record<NightPhase, string> = { before: 'Direct', live: 'Direct', results: 'Résultats de la nuit' }
@@ -29,6 +30,7 @@ const TITLE: Record<NightPhase, string> = { before: 'Direct', live: 'Direct', re
  */
 export function NightSection({ members, inTeam, onRefresh }: Props) {
   const { view, failed } = useNight(members)
+  const [open, setOpen] = useState<string>()
   const live = !!view && view.night.phase !== 'results'
   const waiting = live && inTeam && (view.groups.length === 0 || view.missing.length > 0)
 
@@ -60,39 +62,46 @@ export function NightSection({ members, inTeam, onRefresh }: Props) {
       </summary>
 
       {groups.length === 0 ? (
-        <p className="muted small">Les picks de cette nuit n’ont pas encore été relevés pour l’équipe.</p>
+        <p className="night-foot">Les picks de cette nuit n’ont pas encore été relevés pour l’équipe.</p>
       ) : (
         <ul className="night-list">
           {groups.map((g) => {
             const st = status(g)
+            const shown = open === g.key
+            const who = g.members.map((m) => (m.x2 ? `${m.name} (x2)` : m.name)).join(', ')
             return (
-              <li key={g.key} className="night-pick">
-                <div className="night-line">
-                  <span className="night-name">{g.player}</span>
+              <li key={g.key}>
+                <button
+                  type="button"
+                  className="night-row"
+                  aria-expanded={shown}
+                  title={who}
+                  onClick={() => setOpen(shown ? undefined : g.key)}
+                >
+                  {g.team?.logo ? (
+                    <img className="night-logo" src={g.team.logo} alt={g.team.abbr} width={16} height={16} />
+                  ) : (
+                    <span className="night-logo" aria-hidden="true" />
+                  )}
+                  <span className="night-name">
+                    {shortName(g.player)}
+                    {g.members.some((m) => m.x2) && <span className="night-x2"> x2</span>}
+                  </span>
+                  <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
                   <span className="night-score">
                     {g.score ?? '—'}
-                    {g.members.length > 1 && <span className="night-times"> × {g.members.length}</span>}
+                    {g.members.length > 1 && <span className="night-times"> ×{g.members.length}</span>}
                   </span>
-                </div>
-                <div className="night-meta">
-                  {g.team?.logo && <img className="night-logo" src={g.team.logo} alt="" width={16} height={16} />}
-                  {g.team && <span>{g.team.abbr}</span>}
-                  {st && (
-                    <span className={st.live ? 'night-live' : undefined}>
-                      {g.team ? ' · ' : ''}
-                      {st.text}
-                    </span>
-                  )}
-                </div>
-                <div className="night-members">{g.members.map((m) => (m.x2 ? `${m.name} (x2)` : m.name)).join(', ')}</div>
+                </button>
+                {shown && <div className="night-members">{who}</div>}
               </li>
             )
           })}
         </ul>
       )}
 
-      {missing.length > 0 && groups.length > 0 && <p className="muted small">Pick pas encore reçu : {missing.join(', ')}.</p>}
-      <p className="muted small night-foot">
+      {missing.length > 0 && groups.length > 0 && <p className="night-foot">Pick pas encore reçu : {missing.join(', ')}.</p>}
+      <p className="night-foot">
         {failed ? 'ESPN injoignable pour le moment — ' : ''}
         {live ? `scores provisoires, mis à jour à ${parisTime(new Date(updatedAt).toISOString())}` : 'scores finaux'}
       </p>

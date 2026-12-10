@@ -274,3 +274,31 @@ export function gamesSummary(games: Game[]): string {
   if (count('post')) parts.push(plural(count('post'), 'terminé', 'terminés'))
   return parts.join(' · ')
 }
+
+// ── Affichage compact ──
+const PLAYER_SUFFIX = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i
+
+/** « Jayson Tatum » → « J. Tatum » ; « Jaren Jackson Jr. » → « J. Jackson Jr. » ; un seul mot : inchangé. */
+export function shortName(name: string): string {
+  const words = name.trim().split(/\s+/)
+  if (words.length < 2 || (words.length === 2 && PLAYER_SUFFIX.test(words[1]))) return name.trim()
+  return `${words[0][0]}. ${words.slice(1).join(' ')}`
+}
+
+/**
+ * Chrono ESPN (`shortDetail`) en version courte : « 8:42 - 3rd » → « Q3 8:42 », « Halftime » → « Mi-temps »,
+ * « End of 3rd » → « Fin Q3 », « 2:00 - OT » → « Prol. 2:00 », « 1:10 - 2OT » → « Prol.2 1:10 ». Sinon : tel quel.
+ */
+export function compactClock(detail: string | undefined): string {
+  const d = (detail ?? '').trim()
+  if (!d) return 'En cours'
+  if (/^halftime$/i.test(d)) return 'Mi-temps'
+  let m = /^([\d:.]+)\s*-\s*(\d)(?:st|nd|rd|th)$/i.exec(d)
+  if (m) return `Q${m[2]} ${m[1]}`
+  m = /^([\d:.]+)\s*-\s*(\d*)OT$/i.exec(d)
+  if (m) return `Prol.${m[2] && m[2] !== '1' ? m[2] : ''} ${m[1]}`
+  m = /^end of (\d)(?:st|nd|rd|th)(?: quarter)?$/i.exec(d)
+  if (m) return `Fin Q${m[1]}`
+  if (/^end of (\d*)OT$/i.test(d)) return 'Fin prol.'
+  return d
+}

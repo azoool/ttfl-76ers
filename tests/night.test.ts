@@ -257,3 +257,27 @@ describe('gamesSummary', () => {
     expect(gamesSummary([g('in')])).toBe('1 match en cours')
   })
 })
+
+describe('affichage compact', () => {
+  it('abrège le prénom', async () => {
+    const { shortName } = await import('../src/lib/night')
+    expect(shortName('Jayson Tatum')).toBe('J. Tatum')
+    expect(shortName('Shai Gilgeous-Alexander')).toBe('S. Gilgeous-Alexander')
+    expect(shortName('Jaren Jackson Jr.')).toBe('J. Jackson Jr.')
+    expect(shortName('Nenê')).toBe('Nenê')
+    expect(shortName('Kelly Oubre Jr.')).toBe('K. Oubre Jr.')
+  })
+
+  it('raccourcit le chrono ESPN', async () => {
+    const { compactClock } = await import('../src/lib/night')
+    expect(compactClock('8:42 - 3rd')).toBe('Q3 8:42')
+    expect(compactClock('0.4 - 4th')).toBe('Q4 0.4')
+    expect(compactClock('Halftime')).toBe('Mi-temps')
+    expect(compactClock('End of 1st')).toBe('Fin Q1')
+    expect(compactClock('2:00 - OT')).toBe('Prol. 2:00')
+    expect(compactClock('1:10 - 2OT')).toBe('Prol.2 1:10')
+    expect(compactClock('End of OT')).toBe('Fin prol.')
+    expect(compactClock(undefined)).toBe('En cours')
+    expect(compactClock('Delayed')).toBe('Delayed')
+  })
+})
