@@ -104,17 +104,37 @@ begin
   return v_code;
 end $$;
 
+-- Picks de l'équipe adverse du soir (section « Direct ») : TTFL les montre sur la page de l'équipe adverse dès la
+-- fermeture du deck. Écrits seulement par le relevé (sync_opponent_picks), lus par les membres de l'équipe.
+create table if not exists public.opponent_picks (
+  team_id    uuid not null references public.teams(id) on delete cascade,
+  date       date not null,
+  opponent   text not null check (char_length(opponent) between 1 and 40),
+  member     text not null check (char_length(member) between 1 and 40),
+  player     text not null check (char_length(player) between 1 and 60),
+  x2         boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (team_id, date, member)
+);
+
 -- ───────────────────────── Sécurité au niveau des lignes ─────────────────────────
 
 alter table public.teams   enable row level security;
 alter table public.members enable row level security;
 alter table public.picks   enable row level security;
+alter table public.opponent_picks enable row level security;
 
 -- Droits de base : rien pour `anon` (visiteur non connecté) ; lecture pour les connectés.
 -- Les écritures sur teams/members passent uniquement par les fonctions ci-dessous.
 revoke all on public.teams, public.members, public.picks from anon, authenticated;
 grant select on public.teams, public.members to authenticated;
 grant select, insert, update, delete on public.picks to authenticated;
+revoke all on public.opponent_picks from anon, authenticated;
+grant select on public.opponent_picks to authenticated;
+
+drop policy if exists opponent_picks_select on public.opponent_picks;
+create policy opponent_picks_select on public.opponent_picks for select to authenticated
+  using (public.is_team_member(team_id));
 
 drop policy if exists teams_select on public.teams;
 create policy teams_select on public.teams for select to authenticated
@@ -427,6 +447,47 @@ begin
   return jsonb_build_object('members', n_members, 'picks', n_picks, 'created', n_created, 'skipped', n_skipped);
 end $$;
 
+-- Picks de l'équipe adverse pour un jour de deck : la liste reçue remplace celle de ce jour. Même clé que
+-- sync_team_picks (le code de synchronisation) ; ne garde que les 14 derniers jours.
+create or replace function public.sync_opponent_picks(p_token text, p_date date, p_opponent text, p_picks jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_team   uuid;
+  v_hash   text := encode(sha256(convert_to(upper(regexp_replace(coalesce(p_token, ''), '[^A-Za-z0-9]', '', 'g')), 'UTF8')), 'hex');
+  v_today  date := (now() at time zone 'Europe/Paris')::date;
+  v_pick   jsonb;
+  v_name   text;
+  v_player text;
+  v_rows   int;
+  n_picks  int := 0;
+begin
+  select t.team_id into v_team from public.sync_tokens t where t.token_hash = v_hash;
+  if v_team is null then
+    raise exception 'Code de synchronisation invalide' using errcode = '28000';
+  end if;
+  if p_date is null or p_date > v_today or p_date < v_today - 7
+     or char_length(btrim(coalesce(p_opponent, ''))) not between 1 and 40
+     or jsonb_typeof(p_picks) is distinct from 'array' or jsonb_array_length(p_picks) > 12 then
+    raise exception 'Données invalides' using errcode = '22023';
+  end if;
+
+  delete from public.opponent_picks where team_id = v_team and date = p_date;
+  for v_pick in select * from jsonb_array_elements(p_picks) loop
+    v_name := btrim(coalesce(v_pick ->> 'name', ''));
+    v_player := btrim(coalesce(v_pick ->> 'player', ''));
+    if char_length(v_name) not between 1 and 40 or char_length(v_player) not between 1 and 60 then
+      continue;
+    end if;
+    insert into public.opponent_picks (team_id, date, opponent, member, player, x2)
+    values (v_team, p_date, btrim(p_opponent), v_name, v_player, coalesce(v_pick ->> 'x2' = 'true', false))
+    on conflict (team_id, date, member) do nothing;
+    get diagnostics v_rows = row_count;
+    n_picks := n_picks + v_rows;
+  end loop;
+  delete from public.opponent_picks where team_id = v_team and date < v_today - 14;
+  return jsonb_build_object('picks', n_picks);
+end $$;
+
 -- ───────────────────────────── Droits d'exécution ─────────────────────────────
 -- Par défaut PostgreSQL autorise tout le monde à exécuter une fonction : on referme, puis on rouvre
 -- uniquement aux comptes connectés (les connexions anonymes de Supabase ont le rôle `authenticated`).
@@ -444,6 +505,7 @@ revoke all on function public.create_sync_token(uuid)              from public, 
 revoke all on function public.sync_status(uuid)                    from public, anon;
 -- sync_team_picks est appelée sans compte (script de relevé) : le code de synchronisation fait office de clé.
 revoke all on function public.sync_team_picks(text, jsonb)         from public;
+revoke all on function public.sync_opponent_picks(text, date, text, jsonb) from public;
 
 grant execute on function public.is_team_member(uuid)              to authenticated;
 grant execute on function public.member_team(uuid)                 to authenticated;
@@ -456,3 +518,4 @@ grant execute on function public.rotate_invite_code(uuid)          to authentica
 grant execute on function public.create_sync_token(uuid)           to authenticated;
 grant execute on function public.sync_status(uuid)                 to authenticated;
 grant execute on function public.sync_team_picks(text, jsonb)      to anon, authenticated;
+grant execute on function public.sync_opponent_picks(text, date, text, jsonb) to anon, authenticated;

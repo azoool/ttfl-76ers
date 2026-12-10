@@ -27,12 +27,15 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   jours en rouge, avec le sigle de l'adversaire (« @ » à l'extérieur). Sous la frise : la confrontation du jour affiché,
   la suivante, et les flèches pour avancer ou reculer d'un jour. Source : le calendrier des 76ers d'ESPN (relu au plus
   tard toutes les 3 h), recoupé le 2026-11-27 avec les matchs jour par jour du 20 octobre au 31 décembre, sans écart.
-  **Direct / Résultats de la nuit** : dès la fermeture du deck, une section en haut de la page montre les picks de
+- **Direct** (onglet) : dès la fermeture du deck, montre les picks de
   l'équipe pour la nuit, regroupés par joueur (« 47 × 3 » quand trois membres ont pické le même joueur) et classés par
   score. Les scores sont recalculés depuis les box scores ESPN avec la formule TTFL (identiques aux scores officiels :
   50 joueurs sur 50 vérifiés le 2026-12-09) et mis à jour chaque minute tant qu'un match n'est pas fini, si la page est
   visible. Quand tous les matchs sont terminés, la section devient « Résultats de la nuit » (affichée jusqu'à la nuit
   suivante, au plus 36 h). Elle n'affiche que les picks déjà relevés dans l'équipe : voir « Relevé automatique ».
+  Les soirs de confrontation, un second bloc montre les picks de **l'équipe adverse** (le compte de franchise TTFL de
+  l'adversaire NBA des 76ers), avec son total : le relevé de la nuit les lit sur sa page équipe. Le total d'une équipe =
+  somme des scores × nombre de membres qui ont pické le joueur (le bonus x2 ne compte pas dans le classement par équipe).
 - **Importer** : on colle le tableau `?tpl=historique` de TTFL ; le parseur reconnaît chaque pick et vérifie le score avec la formule TTFL.
 - **Installer** : parcours adapté à l'appareil (bouton d'installation Android, guide en 3 étapes sur iPhone,
   aide si le lien est ouvert dans WhatsApp/Instagram), QR code et bouton Partager.
@@ -81,6 +84,8 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     est poussé sur `main` s'exécute donc sur les téléphones équipés dans les 6 h.
   - Relevé de la nuit : TTFL affiche le pick de chaque membre sur la page équipe dès la fermeture du deck
     (« Austin Reaves (0 pts) », « … (0*2=0 pts) » avec le bonus), bien avant les profils : le relevé de la nuit le lit là.
+    Les soirs de confrontation, il lit aussi la page de l'équipe adverse (`?tpl=equipe&id=N`, table `FRANCHISES` des
+    30 comptes de franchise, adversaire trouvé sur le scoreboard ESPN) et l'envoie à `sync_opponent_picks`.
   - Il réutilise les fonctions de lecture du script du navigateur (`ttfl-releve.user.js`, même dossier), donc une seule
     logique à maintenir. Testé contre un faux TTFL et un faux Supabase (`tests/releve-termux.test.ts`) ; **pas encore
     éprouvé sur un vrai téléphone** : le comportement réel de la reconnexion par cookies se vérifie au premier `setup`.

@@ -138,6 +138,22 @@ export async function previewTeam(code: string): Promise<TeamPreview> {
   return { teamName: r.team_name, members: r.members ?? [] }
 }
 
+/** Picks de l'équipe adverse pour un jour de deck (déposés par le relevé de la nuit), ou null s'il n'y en a pas. */
+export interface OpponentPicks {
+  /** nom de l'équipe TTFL adverse, ex. « DPistonsFR » */
+  opponent: string
+  picks: { member: string; player: string; x2: boolean }[]
+}
+
+export async function fetchOpponentPicks(teamId: string, date: string): Promise<OpponentPicks | null> {
+  const sb = await ready()
+  const res = await sb.from('opponent_picks').select('opponent, member, player, x2').eq('team_id', teamId).eq('date', date)
+  if (res.error) throw res.error
+  const rows = res.data as { opponent: string; member: string; player: string; x2: boolean }[]
+  if (rows.length === 0) return null
+  return { opponent: rows[0].opponent, picks: rows.map(({ member, player, x2 }) => ({ member, player, x2 })) }
+}
+
 export async function fetchTeam(link: TeamLink, today: string): Promise<TeamData> {
   const sb = await ready()
 

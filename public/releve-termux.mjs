@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.4.0'
+export const VERSION = '1.5.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -46,6 +46,41 @@ export const NIGHT_WAIT_MAX_MS = 90 * 60_000
 /** Si TTFL ne montre encore aucun pick, deuxième essai 7 min plus tard, pendant la même attente. */
 export const NIGHT_RETRY_MS = 7 * 60_000
 const REMEMBER_COOKIES = ['TTFLmail', 'TTFLhash']
+/** Franchise NBA de l'équipe : son adversaire du soir donne l'équipe TTFL adverse. */
+const OWN_FRANCHISE = 'PHI'
+/** Comptes de franchise TTFL (page « Comptes de franchise ») par abréviation ESPN : nom et identifiant de la page équipe. */
+export const FRANCHISES = {
+  ATL: ['Hawksperts', 9233],
+  BKN: ['Nets_FRA', 14947],
+  BOS: ['Celticsfr', 4839],
+  CHA: ['HornetsFR_', 9544],
+  CHI: ['BullsWin', 4303],
+  CLE: ['CAVSTTFL', 4727],
+  DAL: ['Mavs Fr', 13627],
+  DEN: ['DenverTTFL', 6115],
+  DET: ['DPistonsFR', 6451],
+  GS: ['Dubnation', 6614],
+  HOU: ['RocketsFr', 17466],
+  IND: ['PacersTTFL', 30885],
+  LAC: ['#ClippsFR', 224],
+  LAL: ['LakersTTFL', 11427],
+  MEM: ['Grizzlies TTFL', 25094],
+  MIA: ['Heat_Fra', 9300],
+  MIL: ['Bucks TTFL', 33696],
+  MIN: ['TWolvesFr', 22007],
+  NO: ['PelicanoFr', 16168],
+  NY: ['KnicksFRA', 10813],
+  OKC: ['ThunderFR', 20972],
+  ORL: ['OrlandoFR', 15675],
+  PHI: ['76ersFR', 1060],
+  PHX: ['Sunsfr', 19147],
+  POR: ['blazersfra', 3555],
+  SA: ['SASTTFL', 32542],
+  SAC: ['KingsTeam', 10716],
+  TOR: ['RaptorsFR', 17087],
+  UTAH: ['UtahJazzFr', 22261],
+  WSH: ['Wizards_fr', 22877],
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -165,16 +200,16 @@ export function parseLastPick(text) {
   return { player, x2: !!m && /\*\s*2\s*=/.test(m[1]) }
 }
 
-/** Dernier pick affiché par membre sur la page équipe (pseudo en minuscules → { player, x2 }). */
-function lastPicks(teamDoc) {
+/** Dernier pick affiché par membre sur une page équipe (pseudo en minuscules → { name, player, x2 }). */
+export function lastPicks(teamDoc) {
   const out = {}
   for (const li of teamDoc.querySelectorAll('li.member-item')) {
     const a = li.querySelector('.rk-name a')
     const last = li.querySelector('.rk-lastpick')
     if (!a || !last) continue
-    const name = a.textContent.replace(/\s+/g, ' ').trim().toLowerCase()
+    const name = a.textContent.replace(/\s+/g, ' ').trim()
     const pick = parseLastPick(last.textContent)
-    if (name && pick && !out[name]) out[name] = pick
+    if (name && pick && !out[name.toLowerCase()]) out[name.toLowerCase()] = { name, ...pick }
   }
   return out
 }
@@ -227,6 +262,45 @@ export async function collect({ jar, fetchImpl }, parsers, { pause = 600, sleep 
     }
   }
   return payload
+}
+
+/** Adversaire NBA de la franchise de l'équipe pour un jour de deck (abréviation ESPN), ou null sans match. */
+async function fetchOpponent(day, fetchImpl) {
+  const res = await fetchImpl(`${ESPN_SCOREBOARD}?dates=${day.replaceAll('-', '')}`, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } })
+  if (!res.ok) throw new Error(`ESPN a répondu ${res.status}`)
+  const data = await res.json()
+  for (const e of data.events || []) {
+    const teams = ((e.competitions && e.competitions[0] && e.competitions[0].competitors) || []).map((c) => c.team && c.team.abbreviation)
+    if (teams.includes(OWN_FRANCHISE)) return teams.find((t) => t !== OWN_FRANCHISE) || null
+  }
+  return null
+}
+
+/**
+ * Relevé de la nuit, équipe adverse : la franchise que joue la nôtre ce soir-là donne le compte TTFL adverse, dont la page
+ * montre le pick de chaque membre dès la fermeture du deck. Envoyés à l'appli (sync_opponent_picks).
+ * Renvoie { none: true } sans confrontation, sinon { opponent, found } ; ne lève jamais d'erreur ({ opponent, error }).
+ */
+export async function relayOpponent({ jar, fetchImpl, token, day }) {
+  let opponent
+  try {
+    const abbr = await fetchOpponent(day, fetchImpl)
+    const franchise = abbr && FRANCHISES[abbr]
+    if (!franchise) return { none: true }
+    opponent = franchise[0]
+    const { html } = await ttflFetch(`${TTFL}/?tpl=equipe&id=${franchise[1]}`, { jar, fetchImpl })
+    const picks = Object.values(lastPicks(parseHTML(html).document)).map((p) => ({ name: p.name, player: p.player, x2: p.x2 }))
+    if (!picks.length) return { opponent, found: 0 }
+    const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/sync_opponent_picks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+      body: JSON.stringify({ p_token: token, p_date: day, p_opponent: opponent, p_picks: picks }),
+    })
+    if (!res.ok) throw new Error(`l'appli a répondu ${res.status}`)
+    return { opponent, found: picks.length }
+  } catch (e) {
+    return { opponent, found: 0, error: (e && e.message) || String(e) }
+  }
 }
 
 /** Envoi à l'appli d'équipe (fonction sync_team_picks de Supabase), avec le code de synchronisation. */
@@ -410,10 +484,15 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
     // Relevé de la nuit : a-t-on reçu des picks datés de ce jour de deck ? (TTFL ne les montre peut-être pas tout de suite)
     let got = 0
     if (target) got = payload.filter((m) => (m.picks || []).some((p) => p.date === target.day)).length
-    const nightDone = !!target && (got > 0 || lastNightTry)
+    // Équipe adverse du soir (s'il y a confrontation) : relevée en même temps.
+    const opp = target ? await relayOpponent({ jar, fetchImpl, token: config.token, day: target.day }) : null
+    // Une erreur (base pas encore à jour, réseau) ne retient pas la nuit : seule une page adverse encore cachée le fait.
+    const oppDone = !opp || opp.none || opp.found > 0 || !!opp.error
+    if (opp && opp.error) log(`Équipe adverse (${opp.opponent || '?'}) : ${opp.error}`)
+    const nightDone = !!target && ((got > 0 && oppDone) || lastNightTry)
     const nightText = target
       ? got > 0
-        ? `${got} pick${got > 1 ? 's' : ''} de la nuit du ${shortDay(target.day)} reçu${got > 1 ? 's' : ''}.`
+        ? `${got} pick${got > 1 ? 's' : ''} de la nuit du ${shortDay(target.day)} reçu${got > 1 ? 's' : ''}${opp && opp.found > 0 ? `, ${opp.found} pour ${opp.opponent}` : ''}.`
         : `pas encore de pick pour la nuit du ${shortDay(target.day)}.`
       : ''
 
@@ -431,7 +510,7 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
         quiet: true,
       })
     }
-    log(`Relevé fait${daily.run ? '' : ' (nuit)'} : ${picks} pick(s) mis à jour, ${result.members ?? '?'} membre(s)${target ? `, nuit du ${target.day} : ${got} pick(s) visible(s)` : ''}.`)
+    log(`Relevé fait${daily.run ? '' : ' (nuit)'} : ${picks} pick(s) mis à jour, ${result.members ?? '?'} membre(s)${target ? `, nuit du ${target.day} : ${got} pick(s) visible(s)` : ''}${opp && !opp.none ? `, ${opp.opponent} : ${opp.found} pick(s)` : ''}.`)
 
     const cookies = {}
     for (const name of REMEMBER_COOKIES) if (jar.get(name)) cookies[name] = jar.get(name)

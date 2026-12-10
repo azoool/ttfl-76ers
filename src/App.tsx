@@ -5,6 +5,7 @@ import { loadMembers, removeMember, saveMembers, upsertMember } from './lib/stor
 import { currentPlatform } from './lib/install'
 import { parseRoute, TABS, type Route, type Tab } from './lib/team'
 import { useTeam } from './hooks/useTeam'
+import { fetchOpponentPicks } from './lib/sync'
 import { DisposTab } from './components/DisposTab'
 import { NightSection } from './components/NightSection'
 import { ImportTab } from './components/ImportTab'
@@ -56,6 +57,8 @@ export default function App() {
     [inTeam, importPicks],
   )
   const onRemove = useCallback((id: string) => setLocalMembers((ms) => removeMember(ms, id)), [])
+  const teamId = team.link?.teamId
+  const loadOpponent = useCallback((date: string) => (teamId ? fetchOpponentPicks(teamId, date) : Promise.resolve(null)), [teamId])
 
   const showBanner = !bannerDismissed && tab !== 'installer' && !currentPlatform().standalone
   const dismissBanner = () => {
@@ -92,28 +95,28 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'dispos' && (
-          <>
-            {inTeam && (
-              <p className="syncbar">
-                👥 {team.teamName}
-                {' · '}
-                {team.status === 'loading' ? 'synchronisation…' : syncedAt ? `à jour à ${syncedAt}` : 'pas encore synchronisé'}
-                {' · '}
-                <button className="link" onClick={() => void team.refresh()}>
-                  Actualiser
-                </button>
-                {team.error && <span className="syncbar-error"> — {team.error}</span>}
-              </p>
-            )}
-            <NightSection
-              members={members}
-              inTeam={inTeam}
-              onRefresh={() => void team.refresh()}
-              teamName={inTeam ? team.teamName : undefined}
-            />
-            <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />
-          </>
+        {(tab === 'dispos' || tab === 'direct') && inTeam && (
+          <p className="syncbar">
+            👥 {team.teamName}
+            {' · '}
+            {team.status === 'loading' ? 'synchronisation…' : syncedAt ? `à jour à ${syncedAt}` : 'pas encore synchronisé'}
+            {' · '}
+            <button className="link" onClick={() => void team.refresh()}>
+              Actualiser
+            </button>
+            {team.error && <span className="syncbar-error"> — {team.error}</span>}
+          </p>
+        )}
+        {tab === 'dispos' && <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />}
+        {tab === 'direct' && (
+          <NightSection
+            members={members}
+            inTeam={inTeam}
+            onRefresh={() => void team.refresh()}
+            teamName={inTeam ? team.teamName : undefined}
+            loadOpponent={inTeam ? loadOpponent : undefined}
+            emptyText="Rien à suivre pour l’instant : le direct commence à la fermeture du deck (minuit, ou le premier match s’il commence avant)."
+          />
         )}
         {tab === 'import' && (
           <ImportTab

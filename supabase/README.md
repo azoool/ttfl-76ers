@@ -67,6 +67,9 @@ et y colle le code. Le script envoie chaque jour les picks de l'équipe à la fo
 - Le code ne donne **aucun accès en lecture** : il permet seulement d'ajouter ou de corriger des picks passés de l'équipe.
   La base n'en garde que l'empreinte ; un nouveau code invalide l'ancien (à faire si le code a fuité).
 - Il faut relancer `schema.sql` (étape 3) une fois pour installer ces fonctions ; l'appli le signale tant que ce n'est pas fait.
+- Le relevé de la nuit envoie aussi les picks de l'équipe adverse du soir à `sync_opponent_picks` (table `opponent_picks`,
+  lisible par les membres de l'équipe seulement, 14 jours gardés) : relancer `schema.sql` pour l'installer. Sans elle,
+  l'onglet Direct montre seulement l'équipe.
 
 ## Ce qui est partagé, et avec qui
 

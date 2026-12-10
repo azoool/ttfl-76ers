@@ -290,7 +290,7 @@ select {
   right: 0;
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
@@ -494,6 +494,17 @@ select {
   padding: 0 0 4px 22px;
   font-size: 0.75rem;
   color: var(--muted);
+}
+.night-team {
+  margin: 8px 0 2px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.night-team-rival {
+  margin-top: 16px;
 }
 .night-total {
   display: flex;

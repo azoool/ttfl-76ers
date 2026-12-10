@@ -43,7 +43,13 @@ const PROFILE_ROWS: Record<string, string[][]> = {
 const frDate = (iso: string) => iso.split('-').reverse().join('-')
 
 /** `tonight` : jour de deck dont TTFL montre déjà le pick de chaque membre (sinon, il le cache). */
-function fakeTtfl({ rememberOk = true, renew = false, tonight, teamPage = TEAM }: { rememberOk?: boolean; renew?: boolean; tonight?: string; teamPage?: string } = {}) {
+function fakeTtfl({
+  rememberOk = true,
+  renew = false,
+  tonight,
+  teamPage = TEAM,
+  opponentPages = {},
+}: { rememberOk?: boolean; renew?: boolean; tonight?: string; teamPage?: string; opponentPages?: Record<string, string> } = {}) {
   const sessions = new Set<string>()
   const requested: string[] = []
   let counter = 0
@@ -76,7 +82,7 @@ function fakeTtfl({ rememberOk = true, renew = false, tonight, teamPage = TEAM }
       ? HISTORY.replace('</table>', `<tr><td>${tonight}</td><td>Jayson Tatum</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>non</td></tr></table>`)
       : HISTORY
     const rows = ttpl ? [...(tonight ? [[frDate(tonight), 'Jayson Tatum', '', '']] : []), ...PROFILE_ROWS[ttpl]] : []
-    const body = tpl === 'team' ? teamPage : tpl === 'historique' ? history : tpl === 'halloffame' ? (ttpl ? profile(rows) : OWN) : '<html>Accueil</html>'
+    const body = tpl === 'equipe' ? (opponentPages[url.searchParams.get('id') ?? ''] ?? '<html>Équipe inconnue</html>') : tpl === 'team' ? teamPage : tpl === 'historique' ? history : tpl === 'halloffame' ? (ttpl ? profile(rows) : OWN) : '<html>Accueil</html>'
     return new Response(body, { status: 200 })
   }
   return { fetchImpl, requested }
@@ -84,10 +90,17 @@ function fakeTtfl({ rememberOk = true, renew = false, tonight, teamPage = TEAM }
 
 // ───────────────────────── Faux Supabase ─────────────────────────
 
-function fakeSupabase() {
+function fakeSupabase({ opponentRpc = true }: { opponentRpc?: boolean } = {}) {
   const calls: Array<{ url: string; headers: Record<string, string>; body: { p_token: string; p_members: Array<{ name: string; picks: unknown[] }> } }> = []
+  const opponentCalls: Array<{ p_token: string; p_date: string; p_opponent: string; p_picks: Array<{ name: string; player: string; x2: boolean }> }> = []
   const fetchImpl = async (url: string, init: { headers: Record<string, string>; body: string }) => {
     const body = JSON.parse(init.body)
+    if (url.endsWith('/rpc/sync_opponent_picks')) {
+      opponentCalls.push(body)
+      if (!opponentRpc) return new Response(JSON.stringify({ message: 'Could not find the function' }), { status: 404 })
+      if (body.p_token !== TOKEN) return new Response(JSON.stringify({ message: 'Code de synchronisation invalide' }), { status: 403 })
+      return new Response(JSON.stringify({ picks: body.p_picks.length }), { status: 200 })
+    }
     calls.push({ url, headers: init.headers, body })
     if (body.p_token !== TOKEN) {
       return new Response(JSON.stringify({ code: '28000', message: 'Code de synchronisation invalide' }), { status: 403 })
@@ -95,18 +108,23 @@ function fakeSupabase() {
     const picks = body.p_members.reduce((n: number, m: { picks: unknown[] }) => n + m.picks.length, 0)
     return new Response(JSON.stringify({ members: body.p_members.length, picks, created: 0, skipped: 0 }), { status: 200 })
   }
-  return { fetchImpl, calls }
+  return { fetchImpl, calls, opponentCalls }
 }
 
 /** Faux tableau des matchs ESPN : coups d'envoi (UTC) par jour de deck, ou une panne. */
-function fakeEspn(startsByDay: Record<string, string[]> = {}, { down = false }: { down?: boolean } = {}) {
+/** Coup d'envoi seul, ou avec les deux équipes (abréviations ESPN). */
+type EspnGame = string | { date: string; teams: [string, string] }
+function fakeEspn(startsByDay: Record<string, EspnGame[]> = {}, { down = false }: { down?: boolean } = {}) {
   const asked: string[] = []
   const fetchImpl = async (url: string) => {
     const dates = new URL(url).searchParams.get('dates')!
     asked.push(dates)
     if (down) throw new TypeError('fetch failed')
     const day = `${dates.slice(0, 4)}-${dates.slice(4, 6)}-${dates.slice(6)}`
-    return new Response(JSON.stringify({ events: (startsByDay[day] ?? []).map((date) => ({ date })) }), { status: 200 })
+    const events = (startsByDay[day] ?? []).map((g) =>
+      typeof g === 'string' ? { date: g } : { date: g.date, competitions: [{ competitors: g.teams.map((abbreviation) => ({ team: { abbreviation } })) }] },
+    )
+    return new Response(JSON.stringify({ events }), { status: 200 })
   }
   return { fetchImpl, asked }
 }
@@ -871,5 +889,68 @@ describe('mise à jour automatique', () => {
     }
     expect(updates).toEqual([MORNING.getTime(), MORNING.getTime() + 7 * 3_600_000])
     expect(reschedules).toEqual([MORNING.getTime() + 7 * 3_600_000])
+  })
+})
+
+describe('relevé de la nuit : équipe adverse', () => {
+  const opponentPage = (picks: Array<[string, string]>) =>
+    `<ul>${picks.map(([name, last], i) => `<li class="member-item ranking-item"><span class="rk-name"><a href="/?tpl=halloffame&amp;ttpl=${900 + i}"> ${name} </a></span><div class="rk-block rk-block--pick"><span class="rk-lastpick"> ${last} </span></div></li>`).join('')}</ul>`
+  const confrontation: [Record<string, EspnGame[]>] = [{ '2026-12-09': [{ date: '2026-12-10T00:30:00Z', teams: ['DET', 'PHI'] }, { date: '2026-12-10T01:00:00Z', teams: ['BOS', 'ATL'] }] }]
+  const run = (net: ReturnType<typeof fakeNetwork>, state = {}) => {
+    const n = notifier()
+    return runOnce({ config: config(), state, parsers, fetchImpl: net.fetchImpl, notify: n.notify, now: NIGHT, sleep: instant, pause: 0 }).then((r: { state: { night: object } }) => ({ r, sent: n.sent }))
+  }
+
+  it('lit la page de l’équipe adverse du soir et envoie ses picks', async () => {
+    const net = fakeNetwork(
+      { teamPage: TEAM_AFTER_DEADLINE, opponentPages: { '6451': opponentPage([['Adv1', 'Anthony Davis (0 pts)'], ['Adv2', 'Nikola Jokić (0*2=0 pts)']]) } },
+      confrontation,
+    )
+    const { r, sent } = await run(net)
+    expect(net.supa.opponentCalls).toEqual([
+      {
+        p_token: TOKEN,
+        p_date: '2026-12-09',
+        p_opponent: 'DPistonsFR',
+        p_picks: [
+          { name: 'Adv1', player: 'Anthony Davis', x2: false },
+          { name: 'Adv2', player: 'Nikola Jokić', x2: true },
+        ],
+      },
+    ])
+    expect(r.state.night).toMatchObject({ finished: true, found: 3 })
+    expect(sent[0].content).toContain('3 picks de la nuit du 9 déc. reçus, 2 pour DPistonsFR.')
+  })
+
+  it('page adverse encore cachée : la nuit n’est pas finie, un passage suivant réessaie', async () => {
+    const net = fakeNetwork({ teamPage: TEAM_AFTER_DEADLINE, opponentPages: { '6451': opponentPage([['Adv1', '(0 pts)']]) } }, confrontation)
+    const { r } = await run(net)
+    expect(net.supa.opponentCalls).toEqual([])
+    expect(r.state.night).toMatchObject({ finished: false, found: 3 })
+  })
+
+  it('base pas encore à jour (fonction absente) : la nuit de l’équipe est quand même finie', async () => {
+    const net = fakeNetwork({ teamPage: TEAM_AFTER_DEADLINE, opponentPages: { '6451': opponentPage([['Adv1', 'Anthony Davis (0 pts)']]) } }, confrontation)
+    const fallback = fakeSupabase({ opponentRpc: false })
+    const fetchImpl = (url: string, init?: unknown) => (url.includes('sync_opponent_picks') ? fallback.fetchImpl(url, init as never) : net.fetchImpl(url, init as never))
+    const n = notifier()
+    const r = await runOnce({ config: config(), state: {}, parsers, fetchImpl, notify: n.notify, now: NIGHT, sleep: instant, pause: 0 })
+    expect(fallback.opponentCalls).toHaveLength(1)
+    expect(r.state.night).toMatchObject({ finished: true, found: 3 })
+    expect(n.sent[0].content).toContain('3 picks de la nuit du 9 déc. reçus.')
+  })
+
+  it('sans confrontation ce soir-là : rien à lire de plus', async () => {
+    const net = fakeNetwork({ teamPage: TEAM_AFTER_DEADLINE }, [{ '2026-12-09': [{ date: '2026-12-10T01:00:00Z', teams: ['BOS', 'ATL'] }] }])
+    const { r } = await run(net)
+    expect(net.supa.opponentCalls).toEqual([])
+    expect(net.ttfl.requested.some((u) => u.includes('tpl=equipe'))).toBe(false)
+    expect(r.state.night).toMatchObject({ finished: true, found: 3 })
+  })
+
+  it('les 30 comptes de franchise sont connus, avec des identifiants distincts', () => {
+    const entries = Object.values(termux.FRANCHISES) as Array<[string, number]>
+    expect(entries).toHaveLength(30)
+    expect(new Set(entries.map((e) => e[1])).size).toBe(30)
   })
 })

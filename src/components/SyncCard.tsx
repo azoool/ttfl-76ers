@@ -174,7 +174,7 @@ export function SyncCard({ team }: { team: TeamApi }) {
         <p>
           Chrome sur téléphone n’accepte pas les scripts. Cette version tourne dans l’appli <strong>Termux</strong>, toute seule
           en arrière-plan, et te notifie à chaque relevé : réussi ou non. Un relevé le matin, et un autre{' '}
-          <strong>3 min après la fermeture du deck</strong> (minuit, ou le premier match s’il commence avant) pour alimenter la section « Direct » de la page Disponibles (une
+          <strong>3 min après la fermeture du deck</strong> (minuit, ou le premier match s’il commence avant) pour alimenter l’onglet « Direct », équipe adverse comprise (une
           notification discrète te dit combien de picks de la nuit ont été reçus).
         </p>
         <div className="notice warn">

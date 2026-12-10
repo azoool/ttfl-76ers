@@ -461,4 +461,60 @@ describe('schéma Supabase', () => {
     await expect(joinTeam(b, t.out_invite_code, 'Bob')).rejects.toThrow(/Code d'invitation inconnu/)
     await expect(joinTeam(b, next, 'Bob')).resolves.toBeDefined()
   })
+
+  describe('picks de l’équipe adverse (sync_opponent_picks)', () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const createToken = (uid: string, team: string) =>
+      as(uid, async () => (await rows<{ create_sync_token: string }>('select public.create_sync_token($1)', [team]))[0].create_sync_token)
+    const send = (token: string, date: string, opponent: string, picks: unknown) =>
+      as(null, async () =>
+        (await rows<{ r: { picks: number } }>('select public.sync_opponent_picks($1, $2::date, $3, $4::jsonb) as r', [token, date, opponent, JSON.stringify(picks)]))[0].r,
+      )
+    const read = (uid: string | null) =>
+      as(uid, () =>
+        rows<{ opponent: string; member: string; player: string; x2: boolean }>(
+          'select opponent, member, player, x2 from public.opponent_picks order by member',
+        ),
+      )
+
+    it('enregistre les picks adverses avec le code de synchronisation ; seuls les membres de l’équipe les lisent', async () => {
+      const [a, b] = [await newUser(), await newUser()]
+      const t = await createTeam(a)
+      await createTeam(b, 'Autre équipe', 'Zoé')
+      const token = await createToken(a, t.out_team_id)
+      const picks = [
+        { name: 'Adv1', player: 'Anthony Davis', x2: false },
+        { name: 'Adv2', player: 'Nikola Jokić', x2: true },
+        { name: '', player: 'Personne' },
+      ]
+      expect(await send(token, day(-1), 'Équipe adverse', picks)).toEqual({ picks: 2 })
+      expect(await read(a)).toEqual([
+        { opponent: 'Équipe adverse', member: 'Adv1', player: 'Anthony Davis', x2: false },
+        { opponent: 'Équipe adverse', member: 'Adv2', player: 'Nikola Jokić', x2: true },
+      ])
+      expect(await read(b)).toEqual([])
+      await expect(read(null)).rejects.toThrow()
+      // un nouvel envoi pour le même jour remplace la liste
+      expect(await send(token, day(-1), 'Équipe adverse', [{ name: 'Adv3', player: 'Devin Booker' }])).toEqual({ picks: 1 })
+      expect((await read(a)).map((r) => r.member)).toEqual(['Adv3'])
+    })
+
+    it('refuse un code inconnu, une date future ou des données invalides', async () => {
+      const a = await newUser()
+      const t = await createTeam(a)
+      const token = await createToken(a, t.out_team_id)
+      await expect(send('INCONNU', day(0), 'X', [])).rejects.toThrow(/Code de synchronisation invalide/)
+      await expect(send(token, day(2), 'X', [])).rejects.toThrow(/Données invalides/)
+      await expect(send(token, day(0), 'X', {})).rejects.toThrow(/Données invalides/)
+      await expect(send(token, day(0), '', [])).rejects.toThrow(/Données invalides/)
+    })
+
+    it('personne ne peut écrire directement dans la table', async () => {
+      const a = await newUser()
+      const t = await createTeam(a)
+      await expect(
+        as(a, () => rows('insert into public.opponent_picks (team_id, date, opponent, member, player) values ($1, current_date, $2, $3, $4)', [t.out_team_id, 'X', 'Y', 'Z'])),
+      ).rejects.toThrow()
+    })
+  })
 })
