@@ -247,7 +247,7 @@ export function SyncCard({ team }: { team: TeamApi }) {
         </ol>
         <p className="muted small">
           Ensuite, un relevé par jour à partir de l’heure choisie, plus un relevé de la nuit 3 min après la fermeture du deck
-          (4 essais au plus, dans les 6 h qui suivent). Le téléphone se réveille toutes les 30 min, sans rien lire quand il n’y a
+          (il réessaie pendant 8 h au plus tant que les picks ne sont pas là). Le téléphone se réveille toutes les 30 min, sans rien lire quand il n’y a
           rien à faire ; dans l’heure et demie qui précède la fermeture, il reste éveillé pour relever à la bonne minute. Si
           Android demande d’autoriser Termux à ignorer l’optimisation de la batterie, accepte. Commandes utiles dans <code>~/ttfl-releve</code> : <code>node releve-termux.mjs status</code>,{' '}
           <code>node releve-termux.mjs run --force</code> (relever maintenant), <code>node releve-termux.mjs night off</code>{' '}

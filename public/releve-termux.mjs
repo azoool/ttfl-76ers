@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.5.0'
+export const VERSION = '1.5.1'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -36,9 +36,12 @@ const JOB_ID = 76
 const JOB_PERIOD_MS = 3 * 3_600_000 // relevé du matin seul
 export const JOB_PERIOD_NIGHT_MS = 30 * 60_000 // avec le relevé de la nuit : un passage toutes les 30 min
 const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
-/** Le relevé de la nuit n'a lieu que dans les 6 h qui suivent la fermeture du deck, avec 4 essais au plus. */
-const NIGHT_WINDOW_MS = 6 * 3_600_000
-const NIGHT_MAX_ATTEMPTS = 4
+/**
+ * Le relevé de la nuit n'a lieu que dans les 8 h qui suivent la fermeture du deck. Tant que les picks ne sont pas là,
+ * chaque passage (toutes les 30 min) réessaie : TTFL peut les montrer bien après la fermeture.
+ */
+const NIGHT_WINDOW_MS = 8 * 3_600_000
+const NIGHT_MAX_ATTEMPTS = 24
 /** Le relevé de la nuit part 3 min après la fermeture du deck : TTFL montre alors les picks de tout le monde. */
 export const NIGHT_DELAY_MS = 3 * 60_000
 /** Un passage qui tombe moins de 90 min avant ce moment attend sur place (téléphone éveillé) au lieu de repasser trop tard. */
@@ -388,7 +391,7 @@ async function fetchStarts(day, fetchImpl) {
 }
 
 /**
- * La nuit à relever : le dernier jour de deck dont la fermeture est passée depuis moins de 6 h, tant qu'elle n'est pas
+ * La nuit à relever : le dernier jour de deck dont la fermeture est passée depuis moins de 8 h, tant qu'elle n'est pas
  * faite. Le réseau (ESPN, pour connaître les coups d'envoi) n'est consulté que quand une fermeture est possible :
  * la veille avant 6 h, ou aujourd'hui après 12 h ; la réponse est gardée dans l'état. Sinon : aucun accès réseau.
  * `force` ignore ces limites. Renvoie { target, wait, deadlines } (`deadlines` : ce qu'on vient d'apprendre).
@@ -469,7 +472,8 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
   const { day } = parisParts(now)
   const attempts = daily.run ? { day, n: (state.attempts && state.attempts.day === day ? state.attempts.n : 0) + 1 } : state.attempts
   const night = target ? { day: target.day, attempts: target.attempts + 1, finished: false } : state.night
-  const lastNightTry = !!target && night.attempts >= NIGHT_MAX_ATTEMPTS
+  const lastNightTry =
+    !!target && (night.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - Date.parse(target.deadline) > NIGHT_WINDOW_MS - JOB_PERIOD_NIGHT_MS)
   const jar = createJar(config.cookies)
   try {
     const payload = await collect({ jar, fetchImpl }, parsers, { sleep, pause, night: target ? { day: target.day } : undefined })

@@ -526,14 +526,14 @@ describe('nightTarget', () => {
     expect((await nightTarget({ state: {}, now: new Date('2026-12-13T18:20:00Z'), fetchImpl: espn.fetchImpl })).target).toMatchObject({ day: '2026-12-13' })
   })
 
-  it('s’arrête quand c’est fait, après 4 essais, ou 6 h après la fermeture, sauf lancement forcé', async () => {
+  it('s’arrête quand c’est fait, après 24 essais, ou 8 h après la fermeture, sauf lancement forcé', async () => {
     const deadlines = { '2026-12-09': '2026-12-09T23:00:00.000Z' }
     const espn = fakeEspn(GAMES)
     const target = (state: object, now = NIGHT, force = false) => nightTarget({ state: { deadlines, ...state }, now, fetchImpl: espn.fetchImpl, force }).then((r: { target: unknown }) => r.target)
     expect(await target({ night: { day: '2026-12-09', attempts: 1, finished: true } })).toBeNull()
-    expect(await target({ night: { day: '2026-12-09', attempts: 4, finished: false } })).toBeNull()
+    expect(await target({ night: { day: '2026-12-09', attempts: 24, finished: false } })).toBeNull()
     expect(await target({ night: { day: '2026-12-09', attempts: 2, finished: false } })).toMatchObject({ attempts: 2 })
-    expect(await target({}, new Date('2026-12-10T05:30:00Z'))).toBeNull() // 6 h 30 après la fermeture
+    expect(await target({}, new Date('2026-12-10T07:30:00Z'))).toBeNull() // 8 h 30 après la fermeture
     expect(await target({ night: { day: '2026-12-09', attempts: 1, finished: true } }, NIGHT, true)).toMatchObject({ day: '2026-12-09' })
   })
 
@@ -582,14 +582,14 @@ describe('runOnce : relevé de la nuit', () => {
   it('TTFL cache encore les picks : il réessaie en silence, puis le dit au dernier essai', async () => {
     const net = fakeNetwork({})
     let state: Record<string, unknown> = {}
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 23; attempt++) {
       const { r, sent } = await run(net, { state })
       expect(r.state.night).toMatchObject({ attempts: attempt, finished: false, found: 0 })
       expect(sent).toHaveLength(0)
       state = r.state
     }
     const { r, sent } = await run(net, { state })
-    expect(r.state.night).toMatchObject({ attempts: 4, finished: true, found: 0 })
+    expect(r.state.night).toMatchObject({ attempts: 24, finished: true, found: 0 })
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ title: 'Relevé de la nuit', quiet: true })
     expect(sent[0].content).toContain('TTFL n’affiche pas les picks de la nuit du 9 déc.')
@@ -608,7 +608,7 @@ describe('runOnce : relevé de la nuit', () => {
   it('un échec de nuit ne dérange personne avant le dernier essai', async () => {
     const net = fakeNetwork({ rememberOk: false })
     let state: Record<string, unknown> = {}
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 23; attempt++) {
       const { r, sent } = await run(net, { state })
       expect(r).toMatchObject({ ran: true, ok: false })
       expect(r.state.night).toMatchObject({ attempts: attempt, finished: false })
