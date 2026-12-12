@@ -27,15 +27,16 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   jours en rouge, avec le sigle de l'adversaire (« @ » à l'extérieur). Sous la frise : la confrontation du jour affiché,
   la suivante, et les flèches pour avancer ou reculer d'un jour. Source : le calendrier des 76ers d'ESPN (relu au plus
   tard toutes les 3 h), recoupé le 2026-11-27 avec les matchs jour par jour du 20 octobre au 31 décembre, sans écart.
-- **Direct** (onglet) : dès la fermeture du deck, montre les picks de
-  l'équipe pour la nuit, regroupés par joueur (« 47 × 3 » quand trois membres ont pické le même joueur) et classés par
-  score. Les scores sont recalculés depuis les box scores ESPN avec la formule TTFL (identiques aux scores officiels :
-  50 joueurs sur 50 vérifiés le 2026-12-09) et mis à jour chaque minute tant qu'un match n'est pas fini, si la page est
-  visible. Quand tous les matchs sont terminés, la section devient « Résultats de la nuit » (affichée jusqu'à la nuit
-  suivante, au plus 36 h). Elle n'affiche que les picks déjà relevés dans l'équipe : voir « Relevé automatique ».
-  Les soirs de confrontation, un second bloc montre les picks de **l'équipe adverse** (le compte de franchise TTFL de
-  l'adversaire NBA des 76ers), avec son total : le relevé de la nuit les lit sur sa page équipe. Le total d'une équipe =
-  somme des scores × nombre de membres qui ont pické le joueur (le bonus x2 ne compte pas dans le classement par équipe).
+- **Scores** (onglet) : on change de jour avec la même frise que « Disponibles » ; par défaut, la nuit en cours ou la
+  dernière terminée. À partir de la fermeture du deck, en bas de page : les **meilleurs scores** TTFL tous joueurs
+  confondus (10, puis « Voir plus »). Les soirs de confrontation seulement, au-dessus : les picks de l'équipe pour ce
+  jour, regroupés par joueur (« 47 × 3 » quand trois membres ont pické le même joueur) et classés par score, puis ceux de
+  **l'équipe adverse** (le compte de franchise TTFL de l'adversaire NBA des 76ers), que le relevé de la nuit lit sur sa
+  page équipe. Total d'une équipe = somme des scores × nombre de membres qui ont pické le joueur (le bonus x2 ne compte
+  pas dans le classement par équipe). Les scores sont recalculés depuis les box scores ESPN avec la formule TTFL
+  (identiques aux scores officiels : 50 joueurs sur 50 vérifiés le 2026-12-09), relus chaque minute tant qu'un match
+  n'est pas fini et si la page est visible (≈ 45 Ko par match commencé à chaque fois, pour le classement). Seuls les
+  picks déjà relevés dans l'équipe s'affichent : voir « Relevé automatique ».
 - **Importer** : on colle le tableau `?tpl=historique` de TTFL ; le parseur reconnaît chaque pick et vérifie le score avec la formule TTFL.
 - **Installer** : parcours adapté à l'appareil (bouton d'installation Android, guide en 3 étapes sur iPhone,
   aide si le lien est ouvert dans WhatsApp/Instagram), QR code et bouton Partager.
@@ -67,7 +68,7 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     90 jours ; une notification prévient 14 jours avant, puis en cas d'échec.
   - Une tâche `termux-job-scheduler` se réveille toutes les 30 min ; le programme décide lui-même, et ne touche pas au
     réseau quand il n'a rien à faire. **Relevé du matin** : un par jour, à partir de l'heure choisie (9 h par défaut), au
-    plus 3 essais par jour. **Relevé de la nuit** (pour la section « Direct ») : 3 min après la fermeture du deck, calculée
+    plus 3 essais par jour. **Relevé de la nuit** (pour l’onglet « Scores ») : 3 min après la fermeture du deck, calculée
     comme dans l'appli à partir des coups d'envoi ESPN (au plus 2 appels de 6 Ko par jour, gardés dans `state.json`) ; il
     relève comme le matin, regarde si TTFL montre déjà les picks du jour de deck qui vient de fermer, et s'arrête dès qu'il
     en trouve, ou au bout de 8 h (il réessaie à chaque passage). Notifications discrètes (priorité basse), les échecs de nuit

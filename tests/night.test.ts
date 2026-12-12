@@ -6,7 +6,7 @@ import {
   candidateDates,
   chooseNight,
   gamesSummary,
-  gamesToRead,
+  bestScores,
   groupPicks,
   membersWithoutPick,
   nightPhase,
@@ -160,27 +160,26 @@ describe('picks de la nuit', () => {
   })
 })
 
-describe('gamesToRead', () => {
-  const games = [
-    game('1', BOS, ATL, '2026-12-11T00:30:00Z', 'in'),
-    game('2', SAS, MEM, '2026-12-11T01:30:00Z', 'in'),
-    game('3', team('5', 'CLE'), team('6', 'CHI'), '2026-12-11T03:30:00Z', 'pre'),
-  ]
-  const teamOf = new Map([
-    ['jayson tatum', '2'],
-    ['victor wembanyama', '24'],
-    ['donovan mitchell', '5'],
-  ])
-  const pick = (player: string): NightPick => ({ memberId: player, memberName: player, player, x2: false })
+describe('bestScores', () => {
+  const games = [game('1', BOS, ATL, '2026-12-10T00:00:00Z', 'post'), game('2', SAS, MEM, '2026-12-10T01:00:00Z', 'in')]
+  const line = (name: string, teamId: string, score: number, played = true): PlayerLine => ({ id: name, name, teamId, played, minutes: played ? 20 : 0, score })
 
-  it('ne lit que les matchs commencés où joue un joueur pické', () => {
-    expect(gamesToRead([pick('Jayson Tatum')], games, teamOf).map((g) => g.id)).toEqual(['1'])
+  it('classe tous les joueurs entrés en jeu, avec leur match et leur équipe', () => {
+    const boxes = new Map([
+      ['1', [line('Alice', '2', 30), line('Bob', '1', 55), line('Banc', '1', 0, false)]],
+      ['2', [line('Chloé', '29', 30), line('Négatif', '24', -3)]],
+    ])
+    const list = bestScores(boxes, games)
+    expect(list.map((l) => [l.line.name, l.line.score, l.team?.abbr, l.game.id])).toEqual([
+      ['Bob', 55, 'ATL', '1'],
+      ['Alice', 30, 'BOS', '1'],
+      ['Chloé', 30, 'MEM', '2'],
+      ['Négatif', -3, 'SAS', '2'],
+    ])
   })
-  it('un match pas commencé n’a pas de box score à lire', () => {
-    expect(gamesToRead([pick('Donovan Mitchell')], games, teamOf)).toEqual([])
-  })
-  it('un joueur dont on ignore l’équipe oblige à lire tous les matchs commencés', () => {
-    expect(gamesToRead([pick('Jayson Tatum'), pick('Joueur Inconnu')], games, teamOf).map((g) => g.id)).toEqual(['1', '2'])
+
+  it('vide tant qu’aucun box score n’est lu', () => {
+    expect(bestScores(new Map(), games)).toEqual([])
   })
 })
 

@@ -2,10 +2,10 @@
 // assemblage des membres reçus du serveur, messages d'erreur lisibles.
 import type { Member } from './availability'
 
-export type Tab = 'dispos' | 'direct' | 'import' | 'equipe' | 'installer'
+export type Tab = 'dispos' | 'scores' | 'import' | 'equipe' | 'installer'
 export const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'dispos', label: 'Disponibles', icon: '🏀' },
-  { id: 'direct', label: 'Direct', icon: '🔴' },
+  { id: 'scores', label: 'Scores', icon: '🔴' },
   { id: 'import', label: 'Importer', icon: '📋' },
   { id: 'equipe', label: 'Équipe', icon: '👥' },
   { id: 'installer', label: 'Installer', icon: '📲' },

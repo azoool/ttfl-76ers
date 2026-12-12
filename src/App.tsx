@@ -7,7 +7,7 @@ import { parseRoute, TABS, type Route, type Tab } from './lib/team'
 import { useTeam } from './hooks/useTeam'
 import { fetchOpponentPicks } from './lib/sync'
 import { DisposTab } from './components/DisposTab'
-import { NightSection } from './components/NightSection'
+import { ScoresTab } from './components/ScoresTab'
 import { ImportTab } from './components/ImportTab'
 import { InstallTab } from './components/InstallTab'
 import { TeamTab } from './components/TeamTab'
@@ -95,7 +95,7 @@ export default function App() {
           </div>
         )}
 
-        {(tab === 'dispos' || tab === 'direct') && inTeam && (
+        {(tab === 'dispos' || tab === 'scores') && inTeam && (
           <p className="syncbar">
             👥 {team.teamName}
             {' · '}
@@ -108,14 +108,13 @@ export default function App() {
           </p>
         )}
         {tab === 'dispos' && <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />}
-        {tab === 'direct' && (
-          <NightSection
+        {tab === 'scores' && (
+          <ScoresTab
             members={members}
             inTeam={inTeam}
             onRefresh={() => void team.refresh()}
             teamName={inTeam ? team.teamName : undefined}
             loadOpponent={inTeam ? loadOpponent : undefined}
-            emptyText="Rien à suivre pour l’instant : le direct commence à la fermeture du deck (minuit, ou le premier match s’il commence avant)."
           />
         )}
         {tab === 'import' && (

@@ -110,7 +110,27 @@ const boxQueue = createLimiter(4)
 export function fetchBoxScore(gameId: string, final: boolean): Promise<PlayerLine[]> {
   const load = async () =>
     parseBoxScore(await boxQueue(() => getJson<RawBoxScore>(`${BASE}/summary?event=${encodeURIComponent(gameId)}`)))
-  return final ? cached(`box1.${gameId}`, 12 * 3_600_000, load) : load()
+  if (!final) return load()
+  purgeOldBoxScores()
+  return cached(`box1.${gameId}`, BOX_TTL_MS, load)
+}
+
+const BOX_TTL_MS = 12 * 3_600_000
+
+/** Parcourir les jours lit beaucoup de box scores : on retire les périmés pour ne pas remplir le stockage de l'appli. */
+function purgeOldBoxScores(): void {
+  try {
+    const stale: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (!k?.startsWith('ttfl76.cache.box1.')) continue
+      const { at } = JSON.parse(localStorage.getItem(k) ?? '{}') as { at?: number }
+      if (!at || Date.now() - at >= BOX_TTL_MS) stale.push(k)
+    }
+    stale.forEach((k) => localStorage.removeItem(k))
+  } catch {
+    // stockage indisponible : rien à nettoyer
+  }
 }
 
 /** Effectif d'une équipe, avec le statut de blessure de chaque joueur. */

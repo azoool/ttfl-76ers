@@ -173,19 +173,24 @@ export function rosterIndex(candidates: Candidate[]): Map<string, string> {
 const gameOfTeam = (games: Game[], teamId: string | undefined) =>
   teamId ? games.find((g) => g.home.id === teamId || g.away.id === teamId) : undefined
 
-/**
- * Matchs dont il faut lire le box score : ceux où joue un joueur pické, déjà commencés. Un joueur
- * dont l'équipe est inconnue (échange récent, contrat two-way) oblige à les lire tous.
- */
-export function gamesToRead(picks: NightPick[], games: Game[], teamOf: Map<string, string>): Game[] {
-  const started = games.filter((g) => g.state !== 'pre')
-  const wanted = new Set<string>()
-  for (const p of picks) {
-    const game = gameOfTeam(games, teamOf.get(playerKey(p.player)))
-    if (!game) return started
-    if (game.state !== 'pre') wanted.add(game.id)
+export interface ScoreLine {
+  line: PlayerLine
+  game: Game
+  /** équipe du joueur dans ce match */
+  team?: Game['home']
+}
+
+/** Les joueurs entrés en jeu, du meilleur score TTFL au moins bon (à égalité : par nom). */
+export function bestScores(boxes: Map<string, PlayerLine[]>, games: Game[]): ScoreLine[] {
+  const out: ScoreLine[] = []
+  for (const game of games) {
+    for (const line of boxes.get(game.id) ?? []) {
+      if (!line.played || line.minutes === 0) continue
+      const team = line.teamId === game.home.id ? game.home : line.teamId === game.away.id ? game.away : undefined
+      out.push({ line, game, team })
+    }
   }
-  return started.filter((g) => wanted.has(g.id))
+  return out.sort((a, b) => b.line.score - a.line.score || a.line.name.localeCompare(b.line.name, 'fr'))
 }
 
 export interface PickGroup {

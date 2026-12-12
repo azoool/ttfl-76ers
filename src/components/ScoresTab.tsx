@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState } from 'react'
+import { useCurrentNight, useNight, type NightView, type OpponentLoader } from '../hooks/useNight'
+import { parisToday } from '../lib/dates'
+import { parisTime } from '../lib/deck'
+import { compactClock, gamesSummary, shortName, teamTotal, type PickGroup, type ScoreLine } from '../lib/night'
+import { DuelStrip } from './DuelStrip'
+
+interface Props {
+  members: { id: string; name: string; picks: { date: string; player: string; score?: number | null; x2?: boolean }[] }[]
+  /** une équipe est liée : on explique l'absence de picks plutôt que de ne rien afficher */
+  inTeam: boolean
+  /** relit les picks de l'équipe : appelé de temps en temps tant que des picks de la nuit manquent */
+  onRefresh?: () => void
+  /** nom de l'équipe, pour la ligne du total */
+  teamName?: string
+  /** lit les picks de l'équipe adverse du jour (équipe liée seulement) */
+  loadOpponent?: OpponentLoader
+}
+
+/** Nombre de meilleurs scores affichés, puis ajoutés à chaque « Voir plus ». */
+const TOP = 10
+
+/** Heure du coup d'envoi, chrono court en rouge pendant le match, « Terminé » ensuite. */
+function status(game: PickGroup['game'], idle: boolean): { text: string; live: boolean } | null {
+  if (!game) return null
+  if (game.state === 'pre') return { text: parisTime(game.startUtc), live: false }
+  if (game.state === 'in') return { text: idle ? 'Pas entré' : compactClock(game.detail), live: !idle }
+  return { text: idle ? 'Pas joué' : 'Terminé', live: false }
+}
+
+const Logo = ({ team }: { team?: PickGroup['team'] }) =>
+  team?.logo ? (
+    <img className="night-logo" src={team.logo} alt={team.abbr} width={16} height={16} />
+  ) : (
+    <span className="night-logo" aria-hidden="true" />
+  )
+
+/** Liste compacte des picks d'une équipe : une ligne par joueur, membres affichés en touchant la ligne. */
+function PickList({ groups, open, onToggle, prefix }: { groups: PickGroup[]; open?: string; onToggle: (key?: string) => void; prefix: string }) {
+  return (
+    <ul className="night-list">
+      {groups.map((g) => {
+        const key = `${prefix}:${g.key}`
+        const st = status(g.game, !g.played || g.minutes === 0)
+        const shown = open === key
+        const who = g.members.map((m) => m.name).join(', ')
+        return (
+          <li key={key}>
+            <button type="button" className="night-row" aria-expanded={shown} title={who} onClick={() => onToggle(shown ? undefined : key)}>
+              <Logo team={g.team} />
+              <span className="night-name">{shortName(g.player)}</span>
+              <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
+              <span className="night-score">
+                {g.score ?? '—'}
+                {g.members.length > 1 && <span className="night-times"> ×{g.members.length}</span>}
+              </span>
+            </button>
+            {shown && <div className="night-members">{who}</div>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+const Total = ({ label, groups }: { label: string; groups: PickGroup[] }) => (
+  <div className="night-total">
+    <span>{label}</span>
+    <span className="night-total-score">{teamTotal(groups)}</span>
+  </div>
+)
+
+/** Les meilleurs scores TTFL du jour, tous joueurs confondus. */
+function Leaders({ leaders }: { leaders: ScoreLine[] }) {
+  const [count, setCount] = useState(TOP)
+  return (
+    <>
+      <ol className="night-list">
+        {leaders.slice(0, count).map(({ line, game, team }, i) => {
+          const st = status(game, false)
+          return (
+            <li key={line.id}>
+              <div className="night-row leader-row">
+                <span className="leader-rank">{i + 1}</span>
+                <Logo team={team} />
+                <span className="night-name">{shortName(line.name)}</span>
+                <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
+                <span className="night-score">{line.score}</span>
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+      {leaders.length > count && (
+        <button type="button" className="link leader-more" onClick={() => setCount((n) => n + TOP)}>
+          Voir plus
+        </button>
+      )}
+    </>
+  )
+}
+
+const title = (view: NightView) => (view.phase === 'results' ? 'Résultats de la nuit' : view.phase === 'upcoming' ? 'À venir' : 'Direct')
+
+/**
+ * L'onglet « Scores » d'un jour de deck choisi sur la frise. Les soirs de confrontation, les picks de l'équipe puis ceux
+ * de l'équipe adverse, chacun avec son total (les membres qui ont pické le même joueur sont regroupés : « 47 × 3 ») ;
+ * dessous, et seul les autres soirs, les meilleurs scores TTFL. En direct dès la fermeture du deck.
+ */
+export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }: Props) {
+  const today = parisToday()
+  const current = useCurrentNight()
+  const [picked, setPicked] = useState<string>()
+  const date = picked ?? current
+  const { view, failed } = useNight(date, members, loadOpponent)
+  const [open, setOpen] = useState<string>()
+
+  const live = view?.phase === 'before' || view?.phase === 'live'
+  const waiting = live && inTeam && !!view.rival && (view.groups.length === 0 || view.missing.length > 0)
+
+  // Le relevé des picks peut arriver pendant la nuit (après la fermeture du deck) : on relit l'équipe de temps en temps.
+  const refresh = useRef(onRefresh)
+  refresh.current = onRefresh
+  useEffect(() => {
+    if (!waiting) return
+    const id = setInterval(() => document.visibilityState === 'visible' && refresh.current?.(), 120_000)
+    return () => clearInterval(id)
+  }, [waiting])
+
+  const card = () => {
+    if (!view) {
+      return (
+        <div className="card night">
+          <p className="night-foot">{failed ? 'ESPN injoignable pour le moment, nouvel essai dans une minute.' : 'Chargement des scores…'}</p>
+        </div>
+      )
+    }
+    if (view.games.length === 0 || view.phase === 'upcoming') {
+      return (
+        <div className="card night">
+          <p className="night-foot">
+            {view.games.length === 0
+              ? 'Pas de match NBA ce jour-là.'
+              : `Les scores commencent à la fermeture du deck, à ${parisTime(view.deadline.toISOString())} (heure de Paris).`}
+          </p>
+        </div>
+      )
+    }
+
+    const { groups, missing, opponent, rival, leaders, unread, updatedAt, games } = view
+    // Sans confrontation, seuls les meilleurs scores sont affichés.
+    const versus = !!rival && (inTeam || groups.length > 0)
+    const sub = view.phase === 'before' ? `Coup d’envoi à ${parisTime(games.map((g) => g.startUtc).sort()[0])}` : gamesSummary(games)
+
+    return (
+      <div className="card night">
+        <div className="night-head">
+          <span className="night-title">
+            {live && <span className="night-dot" aria-hidden="true" />}
+            {title(view)}
+          </span>
+          <span className="night-sub">{sub}</span>
+        </div>
+
+        {versus && (
+          <>
+            <h3 className="night-team">{teamName ?? 'Mon équipe'}</h3>
+            {groups.length === 0 ? (
+              <p className="night-foot">
+                {live ? 'Les picks de cette nuit n’ont pas encore été relevés pour l’équipe.' : 'Aucun pick relevé ce soir-là pour l’équipe.'}
+              </p>
+            ) : (
+              <>
+                <PickList groups={groups} open={open} onToggle={setOpen} prefix="nous" />
+                <Total label={`Total ${teamName ?? ''}`.trim()} groups={groups} />
+                {missing.length > 0 && (
+                  <p className="night-foot">
+                    {live ? 'Pick pas encore reçu' : 'Pas de pick relevé'} : {missing.join(', ')}.
+                  </p>
+                )}
+              </>
+            )}
+
+            {opponent ? (
+              <>
+                <h3 className="night-team night-team-rival">{opponent.name}</h3>
+                <PickList groups={opponent.groups} open={open} onToggle={setOpen} prefix="adv" />
+                <Total label={`Total ${opponent.name}`} groups={opponent.groups} />
+              </>
+            ) : (
+              inTeam && (
+                <>
+                  <h3 className="night-team night-team-rival">Équipe adverse · {rival.name}</h3>
+                  <p className="night-foot">
+                    {live ? 'Ses picks arrivent avec le relevé de la nuit, juste après la fermeture du deck.' : 'Ses picks n’ont pas été relevés ce soir-là.'}
+                  </p>
+                </>
+              )
+            )}
+          </>
+        )}
+
+        <h3 className={`night-team${versus ? ' night-team-rival' : ''}`}>Meilleurs scores</h3>
+        {leaders.length > 0 ? (
+          <Leaders key={view.date} leaders={leaders} />
+        ) : (
+          <p className="night-foot">Les scores apparaissent au premier coup d’envoi.</p>
+        )}
+
+        <p className="night-foot">
+          {failed ? 'ESPN injoignable pour le moment — ' : ''}
+          {unread > 0 ? `${unread} match${unread > 1 ? 's' : ''} illisible${unread > 1 ? 's' : ''} — ` : ''}
+          {view.phase === 'results' ? 'scores finaux' : `scores provisoires, mis à jour à ${parisTime(new Date(updatedAt).toISOString())}`}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <DuelStrip date={date ?? today} today={today} onSelect={setPicked} />
+      {card()}
+    </>
+  )
+}
