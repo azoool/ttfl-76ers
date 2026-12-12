@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useCurrentNight, useNight, type NightView, type OpponentLoader } from '../hooks/useNight'
 import { parisToday } from '../lib/dates'
 import { parisTime } from '../lib/deck'
-import { compactClock, gamesSummary, shortName, teamTotal, type PickGroup, type ScoreLine } from '../lib/night'
+import { compactClock, gamesSummary, matchup, shortName, teamTotal, type PickGroup, type ScoreLine } from '../lib/night'
 import { DuelStrip } from './DuelStrip'
 
 interface Props {
@@ -20,12 +20,15 @@ interface Props {
 /** Nombre de meilleurs scores affichés, puis ajoutés à chaque « Voir plus ». */
 const TOP = 10
 
-/** Heure du coup d'envoi, chrono court en rouge pendant le match, « Terminé » ensuite. */
-function status(game: PickGroup['game'], idle: boolean): { text: string; live: boolean } | null {
+/**
+ * Heure du coup d'envoi, chrono court en rouge pendant le match, « Terminé » ensuite. Quand toute la nuit est finie
+ * (`over`), « Terminé » est sous-entendu : la place va au nom et au score du match.
+ */
+function status(game: PickGroup['game'], idle: boolean, over: boolean): { text: string; live: boolean } | null {
   if (!game) return null
   if (game.state === 'pre') return { text: parisTime(game.startUtc), live: false }
   if (game.state === 'in') return { text: idle ? 'Pas entré' : compactClock(game.detail), live: !idle }
-  return { text: idle ? 'Pas joué' : 'Terminé', live: false }
+  return { text: idle ? 'Pas joué' : over ? '' : 'Terminé', live: false }
 }
 
 const Logo = ({ team }: { team?: PickGroup['team'] }) =>
@@ -35,13 +38,24 @@ const Logo = ({ team }: { team?: PickGroup['team'] }) =>
     <span className="night-logo" aria-hidden="true" />
   )
 
+/** L'adversaire et le score du match, à côté du nom du joueur. */
+function Match({ game, team }: { game: PickGroup['game']; team: PickGroup['team'] }) {
+  const m = matchup(game, team)
+  return (
+    <span className="night-match">
+      {m?.opponent}
+      {m?.score && <span className="night-match-score"> {m.score}</span>}
+    </span>
+  )
+}
+
 /** Liste compacte des picks d'une équipe : une ligne par joueur, membres affichés en touchant la ligne. */
-function PickList({ groups, open, onToggle, prefix }: { groups: PickGroup[]; open?: string; onToggle: (key?: string) => void; prefix: string }) {
+function PickList({ groups, open, onToggle, prefix, over }: { groups: PickGroup[]; open?: string; onToggle: (key?: string) => void; prefix: string; over: boolean }) {
   return (
     <ul className="night-list">
       {groups.map((g) => {
         const key = `${prefix}:${g.key}`
-        const st = status(g.game, !g.played || g.minutes === 0)
+        const st = status(g.game, !g.played || g.minutes === 0, over)
         const shown = open === key
         const who = g.members.map((m) => m.name).join(', ')
         return (
@@ -49,6 +63,7 @@ function PickList({ groups, open, onToggle, prefix }: { groups: PickGroup[]; ope
             <button type="button" className="night-row" aria-expanded={shown} title={who} onClick={() => onToggle(shown ? undefined : key)}>
               <Logo team={g.team} />
               <span className="night-name">{shortName(g.player)}</span>
+              <Match game={g.game} team={g.team} />
               <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
               <span className="night-score">
                 {g.score ?? '—'}
@@ -71,19 +86,20 @@ const Total = ({ label, groups }: { label: string; groups: PickGroup[] }) => (
 )
 
 /** Les meilleurs scores TTFL du jour, tous joueurs confondus. */
-function Leaders({ leaders }: { leaders: ScoreLine[] }) {
+function Leaders({ leaders, over }: { leaders: ScoreLine[]; over: boolean }) {
   const [count, setCount] = useState(TOP)
   return (
     <>
       <ol className="night-list">
         {leaders.slice(0, count).map(({ line, game, team }, i) => {
-          const st = status(game, false)
+          const st = status(game, false, over)
           return (
             <li key={line.id}>
               <div className="night-row leader-row">
                 <span className="leader-rank">{i + 1}</span>
                 <Logo team={team} />
                 <span className="night-name">{shortName(line.name)}</span>
+                <Match game={game} team={team} />
                 <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
                 <span className="night-score">{line.score}</span>
               </div>
@@ -148,6 +164,7 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
     }
 
     const { groups, missing, opponent, rival, leaders, unread, updatedAt, games } = view
+    const over = view.phase === 'results'
     // Sans confrontation, seuls les meilleurs scores sont affichés.
     const versus = !!rival && (inTeam || groups.length > 0)
     const sub = view.phase === 'before' ? `Coup d’envoi à ${parisTime(games.map((g) => g.startUtc).sort()[0])}` : gamesSummary(games)
@@ -171,7 +188,7 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
               </p>
             ) : (
               <>
-                <PickList groups={groups} open={open} onToggle={setOpen} prefix="nous" />
+                <PickList groups={groups} open={open} onToggle={setOpen} prefix="nous" over={over} />
                 <Total label={`Total ${teamName ?? ''}`.trim()} groups={groups} />
                 {missing.length > 0 && (
                   <p className="night-foot">
@@ -184,7 +201,7 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
             {opponent ? (
               <>
                 <h3 className="night-team night-team-rival">{opponent.name}</h3>
-                <PickList groups={opponent.groups} open={open} onToggle={setOpen} prefix="adv" />
+                <PickList groups={opponent.groups} open={open} onToggle={setOpen} prefix="adv" over={over} />
                 <Total label={`Total ${opponent.name}`} groups={opponent.groups} />
               </>
             ) : (
@@ -202,7 +219,7 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
 
         <h3 className={`night-team${versus ? ' night-team-rival' : ''}`}>Meilleurs scores</h3>
         {leaders.length > 0 ? (
-          <Leaders key={view.date} leaders={leaders} />
+          <Leaders key={view.date} leaders={leaders} over={over} />
         ) : (
           <p className="night-foot">Les scores apparaissent au premier coup d’envoi.</p>
         )}

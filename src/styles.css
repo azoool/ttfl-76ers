@@ -440,7 +440,7 @@ select {
   width: 100%;
   min-height: 28px;
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto 3.4em;
+  grid-template-columns: 16px minmax(0, 1fr) auto auto 3.4em;
   gap: 6px;
   align-items: center;
   padding: 0;
@@ -467,6 +467,15 @@ select {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.night-match {
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.night-match-score {
+  color: var(--text);
 }
 .night-status {
   font-size: 0.7rem;
@@ -512,7 +521,7 @@ select {
   text-align: right;
 }
 div.leader-row {
-  grid-template-columns: 1.5rem 16px minmax(0, 1fr) auto 3.4em;
+  grid-template-columns: 1.5rem 16px minmax(0, 1fr) auto auto 3.4em;
   cursor: default;
 }
 .leader-more {

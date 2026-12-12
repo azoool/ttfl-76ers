@@ -8,6 +8,7 @@ import {
   gamesSummary,
   bestScores,
   groupPicks,
+  matchup,
   membersWithoutPick,
   nightPhase,
   nightPicks,
@@ -303,5 +304,20 @@ describe('teamTotal', () => {
     })
     expect(teamTotal([g(47, [false, true, false]), g(20, [true]), g(undefined, [false]), g(-3, [false])])).toBe(47 * 3 + 20 - 3)
     expect(teamTotal([])).toBe(0)
+  })
+})
+
+describe('matchup', () => {
+  const g: Game = { ...game('1', BOS, ATL, '2026-12-10T00:00:00Z', 'in'), homeScore: 54, awayScore: 48 }
+
+  it('vs à domicile, @ à l’extérieur, les points de l’équipe du joueur d’abord', () => {
+    expect(matchup(g, BOS)).toEqual({ opponent: 'vs ATL', score: '54-48' })
+    expect(matchup(g, ATL)).toEqual({ opponent: '@ BOS', score: '48-54' })
+  })
+
+  it('sans score avant le coup d’envoi ; rien si l’équipe du joueur est inconnue', () => {
+    expect(matchup(game('2', SAS, MEM, '2026-12-10T01:00:00Z'), MEM)).toEqual({ opponent: '@ SAS', score: undefined })
+    expect(matchup(g, undefined)).toBeUndefined()
+    expect(matchup(undefined, BOS)).toBeUndefined()
   })
 })

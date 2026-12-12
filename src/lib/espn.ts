@@ -27,6 +27,9 @@ export interface Game {
   state: 'pre' | 'in' | 'post'
   /** « Q3 5:12 », « Halftime », « Final »… */
   detail?: string
+  /** points de chaque équipe, une fois le match commencé */
+  homeScore?: number
+  awayScore?: number
 }
 
 interface ScoreboardResponse {
@@ -37,6 +40,7 @@ interface ScoreboardResponse {
       competitors: Array<{
         homeAway: 'home' | 'away'
         team: { id: string; abbreviation: string; displayName: string; logo?: string }
+        score?: string
       }>
     }>
     status: { type: { state: 'pre' | 'in' | 'post'; shortDetail?: string } }
@@ -88,13 +92,18 @@ async function loadGames(date: string): Promise<Game[]> {
       const c = comp.competitors.find((x) => x.homeAway === side)!
       return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.displayName, logo: c.team.logo }
     }
-    return { id: e.id, startUtc: e.date, home: ref('home'), away: ref('away'), state: e.status.type.state, detail: e.status.type.shortDetail }
+    const { state, shortDetail } = e.status.type
+    const points = (side: 'home' | 'away') => {
+      const n = parseInt(comp.competitors.find((x) => x.homeAway === side)!.score ?? '', 10)
+      return state !== 'pre' && Number.isFinite(n) ? n : undefined
+    }
+    return { id: e.id, startUtc: e.date, home: ref('home'), away: ref('away'), state, detail: shortDetail, homeScore: points('home'), awayScore: points('away') }
   })
 }
 
 /** Matchs d'un jour NBA (date au format YYYY-MM-DD). */
 export function fetchGames(date: string): Promise<Game[]> {
-  return cached(`games2.${date}`, 15 * 60_000, () => loadGames(date))
+  return cached(`games3.${date}`, 15 * 60_000, () => loadGames(date))
 }
 
 /** Les mêmes, sans cache : l'état et le score d'un match en cours changent toutes les quelques secondes. */
@@ -191,7 +200,7 @@ function purgeLegacyCache(): void {
     const stale: string[] = []
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)
-      if (k && /^ttfl76\.cache\.(games\.|roster\.)/.test(k)) stale.push(k)
+      if (k && /^ttfl76\.cache\.(games\.|games2\.|roster\.)/.test(k)) stale.push(k)
     }
     stale.forEach((k) => localStorage.removeItem(k))
   } catch {

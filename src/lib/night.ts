@@ -230,12 +230,15 @@ export function groupPicks(
       const teamId = teamOf.get(key)
       const game = gameOfTeam(games, teamId)
       const line = game ? lineIndex.get(game.id)?.get(key) : [...lineIndex.values()].map((m) => m.get(key)).find(Boolean)
-      const team = game && teamId ? (game.home.id === teamId ? game.home : game.away) : undefined
+      // équipe inconnue des effectifs : le box score la donne
+      const shownTeam = game ? teamId : line?.teamId
+      const shownGame = game ?? gameOfTeam(games, line?.teamId)
+      const team = shownGame && shownTeam ? (shownGame.home.id === shownTeam ? shownGame.home : shownGame.away) : undefined
       g = {
         key,
         player: p.player,
         members: [],
-        game: game ?? (line?.teamId ? gameOfTeam(games, line.teamId) : undefined),
+        game: shownGame,
         team,
         score: line ? line.score : undefined,
         played: line?.played ?? false,
@@ -283,6 +286,18 @@ export function gamesSummary(games: Game[]): string {
 }
 
 // ── Affichage compact ──
+/**
+ * L'adversaire d'un joueur (« vs ORL » à domicile, « @ ORL » à l'extérieur) et, une fois le match commencé, le score :
+ * les points de l'équipe du joueur d'abord. Rien si on ne sait pas dans quelle équipe il joue.
+ */
+export function matchup(game: Game | undefined, team: Game['home'] | undefined): { opponent: string; score?: string } | undefined {
+  if (!game || !team) return undefined
+  const home = game.home.id === team.id
+  const opponent = `${home ? 'vs' : '@'} ${(home ? game.away : game.home).abbr}`
+  const [own, other] = home ? [game.homeScore, game.awayScore] : [game.awayScore, game.homeScore]
+  return { opponent, score: own === undefined || other === undefined ? undefined : `${own}-${other}` }
+}
+
 const PLAYER_SUFFIX = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i
 
 /** « Jayson Tatum » → « J. Tatum » ; « Jaren Jackson Jr. » → « J. Jackson Jr. » ; un seul mot : inchangé. */

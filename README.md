@@ -33,7 +33,9 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   jour, regroupés par joueur (« 47 × 3 » quand trois membres ont pické le même joueur) et classés par score, puis ceux de
   **l'équipe adverse** (le compte de franchise TTFL de l'adversaire NBA des 76ers), que le relevé de la nuit lit sur sa
   page équipe. Total d'une équipe = somme des scores × nombre de membres qui ont pické le joueur (le bonus x2 ne compte
-  pas dans le classement par équipe). Les scores sont recalculés depuis les box scores ESPN avec la formule TTFL
+  pas dans le classement par équipe). À côté de chaque joueur : son adversaire (« vs » à domicile, « @ » à
+  l’extérieur) et le score du match, les points de son équipe d’abord.
+  Les scores TTFL sont recalculés depuis les box scores ESPN avec la formule TTFL
   (identiques aux scores officiels : 50 joueurs sur 50 vérifiés le 2026-12-09), relus chaque minute tant qu'un match
   n'est pas fini et si la page est visible (≈ 45 Ko par match commencé à chaque fois, pour le classement). Seuls les
   picks déjà relevés dans l'équipe s'affichent : voir « Relevé automatique ».
