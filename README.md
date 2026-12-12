@@ -68,22 +68,22 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     90 jours ; une notification prévient 14 jours avant, puis en cas d'échec.
   - Une tâche `termux-job-scheduler` se réveille toutes les 30 min ; le programme décide lui-même, et ne touche pas au
     réseau quand il n'a rien à faire. **Relevé du matin** : un par jour, à partir de l'heure choisie (9 h par défaut), au
-    plus 3 essais par jour. **Relevé de la nuit** (pour l’onglet « Scores ») : 3 min après la fermeture du deck, calculée
-    comme dans l'appli à partir des coups d'envoi ESPN (au plus 2 appels de 6 Ko par jour, gardés dans `state.json`) ; il
-    relève comme le matin, regarde si TTFL montre déjà les picks du jour de deck qui vient de fermer, et s'arrête dès qu'il
+    plus 3 essais par jour. **Relevé de la nuit** (pour l’onglet « Scores ») : à 00:03 (TTFL ne montre pas les picks
+    avant minuit, même quand le deck ferme plus tôt), les jours de match d'après les coups d'envoi ESPN (au plus 2 appels de 6 Ko par jour, gardés dans `state.json`) ; il
+    relève comme le matin, regarde si TTFL montre les picks du jour de deck qui vient de fermer, et s'arrête dès qu'il
     en trouve, ou au bout de 8 h (il réessaie à chaque passage). Notifications discrètes (priorité basse), les échecs de nuit
     n'étant signalés qu'au dernier essai. Un passage qui tombe dans les 90 min avant ce moment attend sur place, avec le
-    verrou d'éveil de Termux (`termux-wake-lock`), relève à la fermeture + 3 min, puis une seconde fois 7 min plus tard si
+    verrou d'éveil de Termux (`termux-wake-lock`), relève à 00:03, puis une seconde fois 7 min plus tard si
     TTFL ne montre encore rien ; un seul passage attend à la fois. `node releve-termux.mjs night off` revient à un passage
     toutes les 3 h. Android peut retarder la tâche quand le téléphone dort (mode Doze) : si aucun passage n'a lieu dans
-    l'heure et demie avant la fermeture, le relevé de la nuit part au passage suivant.
+    l'heure et demie avant minuit, le relevé de la nuit part au passage suivant.
   - Mise à jour automatique (version 1.4.0 et suivantes) : au plus toutes les 6 h, après le relevé, le programme lit la
     version publiée sur le site de l'appli ; plus récente, elle est téléchargée avec `ttfl-releve.user.js`, vérifiée
     (`node --check`, fonctions de lecture chargées) puis installée, et sert au passage suivant ; sinon rien ne change.
     Une notification discrète le signale. La tâche planifiée est remise en ordre si sa période ne correspond plus.
     `node releve-termux.mjs update` cherche tout de suite ; `"autoUpdate": false` dans `config.json` coupe. Ce qui
     est poussé sur `main` s'exécute donc sur les téléphones équipés dans les 6 h.
-  - Relevé de la nuit : TTFL affiche le pick de chaque membre sur la page équipe dès la fermeture du deck
+  - Relevé de la nuit : TTFL affiche le pick de chaque membre sur la page équipe à minuit (ou à la fermeture du deck)
     (« Austin Reaves (0 pts) », « … (0*2=0 pts) » avec le bonus), bien avant les profils : le relevé de la nuit le lit là.
     Les soirs de confrontation, il lit aussi la page de l'équipe adverse (`?tpl=equipe&id=N`, table `FRANCHISES` des
     30 comptes de franchise, adversaire trouvé sur le scoreboard ESPN) et l'envoie à `sync_opponent_picks`.

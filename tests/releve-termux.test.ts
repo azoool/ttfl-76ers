@@ -519,11 +519,16 @@ describe('nightTarget', () => {
     expect(far.wait).toBeUndefined()
   })
 
-  it('un jour avec un match avant minuit ferme à son coup d’envoi : relevé dans l’après-midi', async () => {
+  it('deck fermé avant minuit : TTFL ne montre les picks qu’à minuit, le relevé part à 00:03', async () => {
     const sunday = { '2026-12-13': ['2026-12-13T18:00:00Z', '2026-12-14T00:30:00Z'] } // 19 h à Paris
     const espn = fakeEspn(sunday)
-    expect((await nightTarget({ state: {}, now: new Date('2026-12-13T17:30:00Z'), fetchImpl: espn.fetchImpl })).target).toBeNull() // 18 h 30 : avant 19 h
-    expect((await nightTarget({ state: {}, now: new Date('2026-12-13T18:20:00Z'), fetchImpl: espn.fetchImpl })).target).toMatchObject({ day: '2026-12-13' })
+    const at = (now: string) => nightTarget({ state: {}, now: new Date(now), fetchImpl: espn.fetchImpl })
+    expect((await at('2026-12-13T18:20:00Z')).target).toBeNull() // 19 h 20 : deck fermé, picks encore cachés
+    expect((await at('2026-12-13T22:00:00Z')).wait).toMatchObject({ day: '2026-12-13', until: '2026-12-13T23:03:00.000Z' }) // 23 h : attend
+    expect((await at('2026-12-13T23:05:00Z')).target).toMatchObject({ day: '2026-12-13' }) // 00 h 05
+    // lancé à la main après la fermeture : relève tout de suite
+    const forced = await nightTarget({ state: {}, now: new Date('2026-12-13T18:20:00Z'), fetchImpl: espn.fetchImpl, force: true })
+    expect(forced.target).toMatchObject({ day: '2026-12-13' })
   })
 
   it('s’arrête quand c’est fait, après 24 essais, ou 8 h après la fermeture, sauf lancement forcé', async () => {

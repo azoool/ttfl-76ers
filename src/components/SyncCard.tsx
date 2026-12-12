@@ -174,7 +174,7 @@ export function SyncCard({ team }: { team: TeamApi }) {
         <p>
           Chrome sur téléphone n’accepte pas les scripts. Cette version tourne dans l’appli <strong>Termux</strong>, toute seule
           en arrière-plan, et te notifie à chaque relevé : réussi ou non. Un relevé le matin, et un autre{' '}
-          <strong>3 min après la fermeture du deck</strong> (minuit, ou le premier match s’il commence avant) pour alimenter l’onglet « Scores », équipe adverse comprise (une
+          <strong>à 00:03</strong> pour alimenter l’onglet « Scores », équipe adverse comprise (une
           notification discrète te dit combien de picks de la nuit ont été reçus).
         </p>
         <div className="notice warn">
@@ -246,9 +246,9 @@ export function SyncCard({ team }: { team: TeamApi }) {
           <li>Le premier relevé part tout de suite : une notification ✔ ou ✘ confirme que tout fonctionne.</li>
         </ol>
         <p className="muted small">
-          Ensuite, un relevé par jour à partir de l’heure choisie, plus un relevé de la nuit 3 min après la fermeture du deck
+          Ensuite, un relevé par jour à partir de l’heure choisie, plus un relevé de la nuit à 00:03
           (il réessaie pendant 8 h au plus tant que les picks ne sont pas là). Le téléphone se réveille toutes les 30 min, sans rien lire quand il n’y a
-          rien à faire ; dans l’heure et demie qui précède la fermeture, il reste éveillé pour relever à la bonne minute. Si
+          rien à faire ; dans l’heure et demie qui précède minuit, il reste éveillé pour relever à la bonne minute. Si
           Android demande d’autoriser Termux à ignorer l’optimisation de la batterie, accepte. Commandes utiles dans <code>~/ttfl-releve</code> : <code>node releve-termux.mjs status</code>,{' '}
           <code>node releve-termux.mjs run --force</code> (relever maintenant), <code>node releve-termux.mjs night off</code>{' '}
           (couper le relevé de la nuit et revenir à un passage toutes les 3 h), <code>node releve-termux.mjs remove</code>{' '}

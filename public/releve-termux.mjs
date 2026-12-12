@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.5.1'
+export const VERSION = '1.6.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -37,12 +37,15 @@ const JOB_PERIOD_MS = 3 * 3_600_000 // relevé du matin seul
 export const JOB_PERIOD_NIGHT_MS = 30 * 60_000 // avec le relevé de la nuit : un passage toutes les 30 min
 const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
 /**
- * Le relevé de la nuit n'a lieu que dans les 8 h qui suivent la fermeture du deck. Tant que les picks ne sont pas là,
- * chaque passage (toutes les 30 min) réessaie : TTFL peut les montrer bien après la fermeture.
+ * Le relevé de la nuit n'a lieu que dans les 8 h qui suivent l'affichage des picks (minuit). Tant que les picks ne sont pas là,
+ * chaque passage (toutes les 30 min) réessaie : TTFL peut les montrer en retard.
  */
 const NIGHT_WINDOW_MS = 8 * 3_600_000
 const NIGHT_MAX_ATTEMPTS = 24
-/** Le relevé de la nuit part 3 min après la fermeture du deck : TTFL montre alors les picks de tout le monde. */
+/**
+ * Le relevé de la nuit part à 00:03 (Paris), même quand le deck ferme plus tôt : le 12 décembre 2026, deck fermé à
+ * 23:00, TTFL n'affichait encore aucun pick à 23:15.
+ */
 export const NIGHT_DELAY_MS = 3 * 60_000
 /** Un passage qui tombe moins de 90 min avant ce moment attend sur place (téléphone éveillé) au lieu de repasser trop tard. */
 export const NIGHT_WAIT_MAX_MS = 90 * 60_000
@@ -347,7 +350,7 @@ export function shouldRun({ state = {}, now = new Date(), afterHour = 9, maxAtte
   return { run: true }
 }
 
-// ───────────────────────── Relevé de la nuit : juste après la fermeture du deck ─────────────────────────
+// ───────────────────────── Relevé de la nuit : à 00:03, quand TTFL montre les picks ─────────────────────────
 
 const parisDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' })
 const MS_DAY = 86_400_000
@@ -382,6 +385,9 @@ export function deckDeadline(day, startsUtc = []) {
   return earliest || parisMidnight(addDays(day, 1))
 }
 
+/** Heure à laquelle TTFL montre les picks d'un jour de deck : minuit à la fin de ce jour. */
+const picksShownAt = (day) => deckDeadline(day).getTime()
+
 /** Coups d'envoi des matchs NBA d'un jour de deck (ESPN, public). */
 async function fetchStarts(day, fetchImpl) {
   const res = await fetchImpl(`${ESPN_SCOREBOARD}?dates=${day.replaceAll('-', '')}`, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } })
@@ -395,7 +401,7 @@ async function fetchStarts(day, fetchImpl) {
  * faite. Le réseau (ESPN, pour connaître les coups d'envoi) n'est consulté que quand une fermeture est possible :
  * la veille avant 6 h, ou aujourd'hui après 12 h ; la réponse est gardée dans l'état. Sinon : aucun accès réseau.
  * `force` ignore ces limites. Renvoie { target, wait, deadlines } (`deadlines` : ce qu'on vient d'apprendre).
- * `target` n'est donné qu'à partir de 3 min après la fermeture ; avant, si elle est proche (moins de 90 min),
+ * `target` n'est donné qu'à partir de 00:03 ; avant, si elle est proche (moins de 90 min),
  * `wait` = { day, deadline, until } dit jusqu'à quand attendre sur place.
  */
 export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fetch, force = false }) {
@@ -416,7 +422,7 @@ export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fe
     }
     if (iso === 'none') continue
     const deadline = new Date(iso)
-    const at = deadline.getTime() + NIGHT_DELAY_MS
+    const at = picksShownAt(day) + NIGHT_DELAY_MS
     if (now < deadline || (now.getTime() < at && !force)) {
       // Pas encore : un passage qui tombe peu avant attend sur place (voir cmdRun) au lieu de repasser trop tard.
       const finished = state.night && state.night.day === day && state.night.finished
@@ -427,7 +433,7 @@ export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fe
     }
     // C'est la dernière fermeture passée : soit elle reste à relever, soit il n'y a rien à faire.
     const done = state.night && state.night.day === day ? state.night : { day, attempts: 0, finished: false }
-    const over = done.finished || done.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - deadline.getTime() > NIGHT_WINDOW_MS
+    const over = done.finished || done.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - picksShownAt(day) > NIGHT_WINDOW_MS
     return { target: over && !force ? null : { day, deadline: iso, attempts: done.attempts }, deadlines: learned }
   }
   return { target: null, deadlines: learned }
@@ -455,7 +461,7 @@ export function daysLeft(expiresAt, now = new Date()) {
 }
 
 /**
- * Un passage : décide s'il faut relever (relevé du matin, ou relevé de la nuit juste après la fermeture du deck),
+ * Un passage : décide s'il faut relever (relevé du matin, ou relevé de la nuit à 00:03),
  * relève, envoie, puis notifie. Ne lève jamais d'erreur : tout est dans le résultat.
  * Renvoie le nouvel état, et les cookies « se souvenir de moi » éventuellement renouvelés par TTFL.
  */
@@ -473,7 +479,7 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
   const attempts = daily.run ? { day, n: (state.attempts && state.attempts.day === day ? state.attempts.n : 0) + 1 } : state.attempts
   const night = target ? { day: target.day, attempts: target.attempts + 1, finished: false } : state.night
   const lastNightTry =
-    !!target && (night.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - Date.parse(target.deadline) > NIGHT_WINDOW_MS - JOB_PERIOD_NIGHT_MS)
+    !!target && (night.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - picksShownAt(target.day) > NIGHT_WINDOW_MS - JOB_PERIOD_NIGHT_MS)
   const jar = createJar(config.cookies)
   try {
     const payload = await collect({ jar, fetchImpl }, parsers, { sleep, pause, night: target ? { day: target.day } : undefined })
@@ -679,7 +685,7 @@ const HELP = `TTFL 76ersFR — relevé des picks (Termux) v${VERSION}
   node releve-termux.mjs setup      installation guidée : code, cookies, planification, premier relevé
   node releve-termux.mjs run        un passage (fait par la tâche planifiée : relevé du matin, relevé de la nuit)
   node releve-termux.mjs run --force   relever maintenant, même si c'est déjà fait aujourd'hui
-  node releve-termux.mjs night on|off  active ou coupe le relevé de la nuit (3 min après la fermeture du deck)
+  node releve-termux.mjs night on|off  active ou coupe le relevé de la nuit (à 00:03)
   node releve-termux.mjs status     état : dernier relevé, tâche planifiée
   node releve-termux.mjs remove     annule la tâche planifiée
   node releve-termux.mjs update     cherche une mise à jour tout de suite (sinon : toute seule, toutes les 6 h ;
@@ -782,7 +788,7 @@ async function cmdSetup(dir, io = {}) {
   await primeWake()
   console.log(
     sched.ok
-      ? `Tâche planifiée : vérification ${periodText(sched.period)} ; relevé du matin (à partir de ${config.afterHour} h) et relevé de la nuit 3 min après la fermeture du deck.`
+      ? `Tâche planifiée : vérification ${periodText(sched.period)} ; relevé du matin (à partir de ${config.afterHour} h) et relevé de la nuit à 00:03.`
       : `⚠️ Planification impossible (Termux:API est-il installé ?) :\n${sched.out}`,
   )
 
@@ -794,12 +800,12 @@ const wakeLock = (on) => run(on ? 'termux-wake-lock' : 'termux-wake-unlock', [])
 
 /**
  * Prend puis rend le verrou d'éveil de Termux pendant que tu es devant l'écran : la première fois, Android peut demander
- * d'autoriser Termux à ignorer l'optimisation de la batterie, ce qui permet ensuite d'attendre la fermeture du deck.
+ * d'autoriser Termux à ignorer l'optimisation de la batterie, ce qui permet ensuite d'attendre minuit.
  */
 async function primeWake() {
   const r = await wakeLock(true)
   await wakeLock(false)
-  if (r.ok) console.log('Si Android demande d’autoriser Termux à ignorer l’optimisation de la batterie, accepte : c’est ce qui permet au relevé de partir 3 min après la fermeture du deck.')
+  if (r.ok) console.log('Si Android demande d’autoriser Termux à ignorer l’optimisation de la batterie, accepte : c’est ce qui permet au relevé de partir à 00:03.')
 }
 
 /** Le processus `pid` tourne-t-il encore ? */
@@ -814,8 +820,8 @@ function alive(pid) {
 }
 
 /**
- * Un passage de la tâche planifiée. Quand la fermeture du deck approche (moins de 90 min), le passage reste sur place,
- * téléphone éveillé (verrou de Termux), jusqu'à 3 min après la fermeture, puis relève : TTFL montre alors les picks de
+ * Un passage de la tâche planifiée. Quand 00:03 approche (moins de 90 min), le passage reste sur place,
+ * téléphone éveillé (verrou de Termux), jusqu'à 00:03, puis relève : TTFL montre alors les picks de
  * tout le monde. Si rien n'est encore visible, deuxième essai 7 min plus tard ; ensuite, les passages suivants prennent
  * le relais. Un seul passage attend à la fois.
  */
@@ -907,7 +913,7 @@ async function cmdStatus(dir) {
   console.log(`Configuration : ${config ? 'présente' : 'absente (lance setup)'}`)
   if (config) {
     console.log(`Relevé du matin à partir de : ${config.afterHour ?? 9} h (Paris)`)
-    console.log(`Relevé de la nuit (après la fermeture du deck) : ${config.night === false ? 'coupé' : 'activé'}`)
+    console.log(`Relevé de la nuit (à 00:03) : ${config.night === false ? 'coupé' : 'activé'}`)
     const left = daysLeft(config.cookieExpiresAt)
     console.log(`Cookies TTFL : ${left === undefined ? 'expiration inconnue' : left > 0 ? `expirent dans ${left} jour(s)` : 'expirés'}`)
   }

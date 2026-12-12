@@ -192,7 +192,7 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
                 <>
                   <h3 className="night-team night-team-rival">Équipe adverse · {rival.name}</h3>
                   <p className="night-foot">
-                    {live ? 'Ses picks arrivent avec le relevé de la nuit, juste après la fermeture du deck.' : 'Ses picks n’ont pas été relevés ce soir-là.'}
+                    {live ? 'Ses picks arrivent avec le relevé de la nuit, peu après minuit.' : 'Ses picks n’ont pas été relevés ce soir-là.'}
                   </p>
                 </>
               )
