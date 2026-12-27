@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Member } from '../lib/availability'
 import { formatDayFr } from '../lib/dates'
+import { plural } from '../lib/format'
 import { syncConfigured } from '../lib/supabaseConfig'
 import { classifyPreviewError, friendlyError, inviteUrl, normalizeCode, splitPreviewMembers } from '../lib/team'
 import type { TeamApi } from '../hooks/useTeam'
@@ -150,7 +151,11 @@ function NoTeam({ team, joinCode, localMembers }: Props) {
 
   return (
     <>
-      {err && <div className="notice bad">{err}</div>}
+      {err && (
+        <div className="notice bad" role="alert">
+          {err}
+        </div>
+      )}
 
       <form className="card" onSubmit={onJoin}>
         <h2>Rejoindre mon équipe</h2>
@@ -160,9 +165,15 @@ function NoTeam({ team, joinCode, localMembers }: Props) {
           <input value={code} onChange={(e) => setCode(normalizeCode(e.target.value))} placeholder="ABCD2345" maxLength={8} autoCapitalize="characters" autoCorrect="off" className="code-input" />
         </label>
 
-        {preview.status === 'loading' && <p className="muted">Recherche de l’équipe…</p>}
+        {preview.status === 'loading' && (
+          <p className="muted" role="status">
+            Recherche de l’équipe…
+          </p>
+        )}
         {preview.status === 'unknown' && (
-          <div className="notice bad">Code d’invitation inconnu. Vérifie le lien, ou demande un nouveau code à ton équipe.</div>
+          <div className="notice bad" role="alert">
+            Code d’invitation inconnu. Vérifie le lien, ou demande un nouveau code à ton équipe.
+          </div>
         )}
 
         {preview.status === 'list' && (
@@ -264,24 +275,31 @@ function NoTeam({ team, joinCode, localMembers }: Props) {
 }
 
 function InTeam({ team }: { team: TeamApi }) {
-  const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
+  /** résultat de la dernière action, affiché dans la carte où elle a été lancée */
+  const [msg, setMsg] = useState<{ card: 'inviter' | 'quitter'; ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
   const code = team.inviteCode ?? ''
   const url = inviteUrl(`${location.origin}${location.pathname}`, code)
   const canShare = typeof navigator.share === 'function'
 
-  const run = async (okText: string, action: () => Promise<void>) => {
+  const run = async (card: 'inviter' | 'quitter', action: () => Promise<void>, okText?: string) => {
     setBusy(true)
     setMsg(undefined)
     try {
       await action()
-      setMsg({ ok: true, text: okText })
+      if (okText) setMsg({ card, ok: true, text: okText })
     } catch (e) {
-      setMsg({ ok: false, text: friendlyError(e) })
+      setMsg({ card, ok: false, text: friendlyError(e) })
     } finally {
       setBusy(false)
     }
   }
+  const notice = (card: 'inviter' | 'quitter') =>
+    msg?.card === card && (
+      <div className={`notice ${msg.ok ? 'ok' : 'bad'}`} role={msg.ok ? 'status' : 'alert'}>
+        {msg.text}
+      </div>
+    )
 
   const share = async () => {
     try {
@@ -294,10 +312,14 @@ function InTeam({ team }: { team: TeamApi }) {
       // partage annulé
     }
   }
-  const copy = () =>
-    run('Lien copié.', async () => {
+  const copy = async () => {
+    try {
       await navigator.clipboard.writeText(url)
-    })
+      setMsg({ card: 'inviter', ok: true, text: 'Lien copié.' })
+    } catch {
+      setMsg({ card: 'inviter', ok: false, text: `Copie impossible. Le lien à envoyer : ${url}` })
+    }
+  }
 
   const at = team.syncedAt ? new Date(team.syncedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : undefined
 
@@ -312,16 +334,21 @@ function InTeam({ team }: { team: TeamApi }) {
             Actualiser
           </button>
         </p>
-        {team.error && <div className="notice bad">{team.error}</div>}
+        {team.error && (
+          <div className="notice bad" role="alert">
+            {team.error}
+          </div>
+        )}
         <ul className="plain">
           {team.members.map((m) => (
             <li key={m.id} className="member-row">
               <div>
                 <strong>{m.name}</strong> {m.me && <span className="badge ok">toi</span>}
                 <div className="muted small">
-                  {m.claimed ? '' : 'pas encore inscrit · '}
-                  {m.picks.length} pick{m.picks.length > 1 ? 's' : ''} récents
-                  {m.picks[0] ? ` · dernier le ${formatDayFr(m.picks[0].date)}` : ''}
+                  {m.claimed ? '' : 'Pas encore inscrit. '}
+                  {m.picks[0]
+                    ? `${plural(m.picks.length, 'pick récent', 'picks récents')}, dernier le ${formatDayFr(m.picks[0].date)}`
+                    : 'Aucun pick récent'}
                 </div>
               </div>
             </li>
@@ -344,9 +371,10 @@ function InTeam({ team }: { team: TeamApi }) {
             Copier le lien
           </button>
         </div>
+        {notice('inviter')}
         <button
           className="link"
-          onClick={() => confirm('Changer le code ? L’ancien lien ne fonctionnera plus.') && void run('Nouveau code créé.', team.rotate)}
+          onClick={() => confirm('Changer le code ? L’ancien lien ne fonctionnera plus.') && void run('inviter', team.rotate, 'Nouveau code créé.')}
           disabled={busy}
         >
           Changer le code d’invitation
@@ -357,12 +385,12 @@ function InTeam({ team }: { team: TeamApi }) {
 
       <section className="card">
         <h2>Quitter l’équipe</h2>
-        {msg && <div className={`notice ${msg.ok ? 'ok' : 'bad'}`}>{msg.text}</div>}
+        {notice('quitter')}
         <div className="row-actions">
           <button
             className="btn"
             disabled={busy}
-            onClick={() => confirm('Quitter l’équipe ? Tes picks déjà partagés y restent.') && void run('', () => team.leave(false))}
+            onClick={() => confirm('Quitter l’équipe ? Tes picks déjà partagés y restent.') && void run('quitter', () => team.leave(false))}
           >
             Quitter
           </button>
@@ -371,7 +399,7 @@ function InTeam({ team }: { team: TeamApi }) {
             disabled={busy}
             onClick={() =>
               confirm('Quitter ET supprimer tous tes picks partagés avec l’équipe ? Cette action est définitive.') &&
-              void run('', () => team.leave(true))
+              void run('quitter', () => team.leave(true))
             }
           >
             Quitter et tout supprimer

@@ -1,3 +1,6 @@
+import { daysBetween } from './dates'
+import { parisTime } from './deck'
+import { dayTitle } from './duels'
 import type { Game, TeamRef } from './espn'
 
 /** Adversaire d'une équipe ce jour-là. */
@@ -27,5 +30,10 @@ export const matchupSymbol = (o: Opponent): string => (o.atHome ? 'vs' : '@')
 export const matchupLabel = (o: Opponent): string => `${o.atHome ? 'À domicile contre' : 'À l’extérieur chez'} ${o.team.name}`
 
 /** Heure du coup d'envoi à Paris, « 02:00 » (les matchs NBA du soir tombent après minuit en France). */
-export const matchupTime = (o: Opponent): string =>
-  new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(new Date(o.startUtc))
+export const matchupTime = (o: Opponent): string => parisTime(o.startUtc)
+
+/** Le jour affiché, devant l'adversaire : « Ce soir », « Demain », sinon la date (« Mar. 29 déc. »). */
+export function matchupWhen(date: string, today: string): string {
+  const gap = daysBetween(today, date)
+  return gap === 0 ? 'Ce soir' : gap === 1 ? 'Demain' : dayTitle(date)
+}

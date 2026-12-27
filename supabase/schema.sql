@@ -104,7 +104,7 @@ begin
   return v_code;
 end $$;
 
--- Picks de l'équipe adverse du soir (section « Direct ») : TTFL les montre sur la page de l'équipe adverse dès la
+-- Picks de l'équipe adverse du soir (onglet « Scores ») : TTFL les montre sur la page de l'équipe adverse dès la
 -- fermeture du deck. Écrits seulement par le relevé (sync_opponent_picks), lus par les membres de l'équipe.
 create table if not exists public.opponent_picks (
   team_id    uuid not null references public.teams(id) on delete cascade,
@@ -448,7 +448,8 @@ begin
 end $$;
 
 -- Picks de l'équipe adverse pour un jour de deck : la liste reçue remplace celle de ce jour. Même clé que
--- sync_team_picks (le code de synchronisation) ; ne garde que les 14 derniers jours.
+-- sync_team_picks (le code de synchronisation) ; gardés 400 jours comme les picks de l'équipe, pour que l'onglet
+-- « Scores » montre les confrontations de toute la saison (une dizaine de lignes par confrontation).
 create or replace function public.sync_opponent_picks(p_token text, p_date date, p_opponent text, p_picks jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -484,7 +485,7 @@ begin
     get diagnostics v_rows = row_count;
     n_picks := n_picks + v_rows;
   end loop;
-  delete from public.opponent_picks where team_id = v_team and date < v_today - 14;
+  delete from public.opponent_picks where team_id = v_team and date < v_today - 400;
   return jsonb_build_object('picks', n_picks);
 end $$;
 

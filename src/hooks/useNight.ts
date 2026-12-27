@@ -24,6 +24,11 @@ import {
 export const LIVE_MS = 60_000
 /** Hors matchs, on surveille seulement l'arrivée de la prochaine fermeture de deck. */
 const IDLE_MS = 120_000
+/**
+ * On attend que le jour choisi se stabilise avant de le charger : en passant vite d'un jour à l'autre avec les flèches,
+ * chaque jour traversé demanderait sinon tous ses box scores (jusqu'à 700 Ko), devant ceux du jour voulu.
+ */
+const SETTLE_MS = 250
 
 interface NightMember {
   id: string
@@ -84,7 +89,9 @@ async function load(date: string, members: NightMember[], now: Date, loadOpponen
       teams.set(g.away.id, g.away)
     }
   }
-  const teamOf = rosterIndex((await Promise.all([...teams.values()].map(fetchRoster))).flat())
+  // Un effectif illisible n'empêche pas d'afficher les scores : le box score donne aussi l'équipe de chacun.
+  const rosters = await Promise.allSettled([...teams.values()].map(fetchRoster))
+  const teamOf = rosterIndex(rosters.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
 
   // Le classement des meilleurs scores demande les box scores de tous les matchs commencés.
   const boxes = new Map<string, PlayerLine[]>()
@@ -156,7 +163,7 @@ export function useNight(date: string | undefined, members: NightMember[], loadO
     if (!date) return
     let cancelled = false
     let running = false
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let timer: ReturnType<typeof setTimeout>
 
     const tick = async () => {
       if (cancelled || running) return
@@ -188,7 +195,7 @@ export function useNight(date: string | undefined, members: NightMember[], loadO
       void tick()
     }
     document.addEventListener('visibilitychange', onVisible)
-    void tick()
+    timer = setTimeout(tick, SETTLE_MS)
     return () => {
       cancelled = true
       clearTimeout(timer)

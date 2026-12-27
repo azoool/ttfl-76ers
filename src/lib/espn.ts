@@ -57,15 +57,47 @@ interface RosterResponse {
   }>
 }
 
+/** Au-delà, on abandonne : sur un réseau mobile coupé, une requête peut rester en suspens plusieurs minutes. */
+const TIMEOUT_MS = 30_000
+
 async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url)
+  // `?.` : absent des navigateurs d'avant 2022, qui se passent alors de délai
+  const res = await fetch(url, { signal: AbortSignal.timeout?.(TIMEOUT_MS) })
   if (!res.ok) throw new Error(`ESPN a répondu ${res.status}`)
   return (await res.json()) as T
 }
 
+const CACHE_PREFIX = 'ttfl76.cache.'
+/** La plus longue durée de cache (box score d'un match terminé) : une entrée plus vieille ne sert plus à rien. */
+const CACHE_MAX_MS = 12 * 3_600_000
+let purgedAt = 0
+
+/**
+ * Retire les entrées périmées, au plus une fois par heure : chaque jour ou joueur consulté en laisse une, et le
+ * stockage de l'appli est limité. Sert aussi pour les formats de cache abandonnés.
+ */
+function purgeStaleCache(): void {
+  if (Date.now() - purgedAt < 3_600_000) return
+  purgedAt = Date.now()
+  removeCache((raw) => {
+    const at = Number(/^\{"at":(\d+)/.exec(raw)?.[1])
+    return !at || Date.now() - at >= CACHE_MAX_MS
+  })
+}
+
+/** Retire du cache les entrées choisies (toutes par défaut), sans toucher aux données de l'utilisateur. */
+export function removeCache(which: (raw: string) => boolean = () => true): void {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+    for (const k of keys) if (k?.startsWith(CACHE_PREFIX) && which(localStorage.getItem(k) ?? '')) localStorage.removeItem(k)
+  } catch {
+    // stockage indisponible : rien à nettoyer
+  }
+}
+
 /** Petit cache localStorage (les effectifs changent rarement ; le calendrier un peu plus). */
 async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-  const k = `ttfl76.cache.${key}`
+  const k = CACHE_PREFIX + key
   try {
     const raw = localStorage.getItem(k)
     if (raw) {
@@ -76,6 +108,7 @@ async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Pr
     // stockage indisponible : on charge sans cache
   }
   const value = await load()
+  purgeStaleCache()
   try {
     localStorage.setItem(k, JSON.stringify({ at: Date.now(), value }))
   } catch {
@@ -119,27 +152,7 @@ const boxQueue = createLimiter(4)
 export function fetchBoxScore(gameId: string, final: boolean): Promise<PlayerLine[]> {
   const load = async () =>
     parseBoxScore(await boxQueue(() => getJson<RawBoxScore>(`${BASE}/summary?event=${encodeURIComponent(gameId)}`)))
-  if (!final) return load()
-  purgeOldBoxScores()
-  return cached(`box1.${gameId}`, BOX_TTL_MS, load)
-}
-
-const BOX_TTL_MS = 12 * 3_600_000
-
-/** Parcourir les jours lit beaucoup de box scores : on retire les périmés pour ne pas remplir le stockage de l'appli. */
-function purgeOldBoxScores(): void {
-  try {
-    const stale: string[] = []
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (!k?.startsWith('ttfl76.cache.box1.')) continue
-      const { at } = JSON.parse(localStorage.getItem(k) ?? '{}') as { at?: number }
-      if (!at || Date.now() - at >= BOX_TTL_MS) stale.push(k)
-    }
-    stale.forEach((k) => localStorage.removeItem(k))
-  } catch {
-    // stockage indisponible : rien à nettoyer
-  }
+  return final ? cached(`box1.${gameId}`, CACHE_MAX_MS, load) : load()
 }
 
 /** Effectif d'une équipe, avec le statut de blessure de chaque joueur. */
@@ -194,20 +207,6 @@ export function fetchSixersDuels(): Promise<Duel[]> {
   return cached('duels1', 3 * 3_600_000, async () => parseSchedule(await getJson<RawSchedule>(`${BASE}/teams/${SIXERS_ID}/schedule`)))
 }
 
-/** Supprime les entrées de cache d'avant l'ajout des logos et des identifiants de joueurs. */
-function purgeLegacyCache(): void {
-  try {
-    const stale: string[] = []
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (k && /^ttfl76\.cache\.(games\.|games2\.|roster\.)/.test(k)) stale.push(k)
-    }
-    stale.forEach((k) => localStorage.removeItem(k))
-  } catch {
-    // stockage indisponible : rien à nettoyer
-  }
-}
-
 export interface Night {
   games: Game[]
   /** équipes qui jouent ce jour-là (nom complet et logo compris) */
@@ -217,7 +216,6 @@ export interface Night {
 
 /** Matchs du jour + joueurs des équipes qui jouent. */
 export async function fetchNight(date: string): Promise<Night> {
-  purgeLegacyCache()
   const games = await fetchGames(date)
   const teams = new Map<string, TeamRef>()
   for (const g of games) {

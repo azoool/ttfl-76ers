@@ -33,8 +33,8 @@ export class SyncError extends Error {
   }
 }
 
-/** Seuls les 45 derniers jours comptent pour le verrou de 30 jours. */
-const WINDOW_DAYS = 45
+/** Picks lus pour l'équipe : ces derniers jours suffisent au verrou de 30 jours. */
+export const WINDOW_DAYS = 45
 const CHUNK = 500
 
 // ── Mémoire locale : équipe rejointe + dernier état connu (affichage hors connexion) ──

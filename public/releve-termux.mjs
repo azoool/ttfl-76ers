@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.6.0'
+export const VERSION = '1.6.1'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -166,17 +166,24 @@ export function createJar(initial = {}) {
   }
 }
 
-/** GET avec le pot de cookies, en suivant les redirections à la main (TTFL redirige vers login.php sans session). */
+/**
+ * GET avec le pot de cookies, en suivant les redirections à la main (TTFL redirige vers login.php sans session).
+ * Les cookies équivalent à l'identifiant TTFL : ils ne partent que vers TTFL, en https. Une redirection vers un autre
+ * site est suivie sans eux, et ce site ne peut pas les remplacer.
+ */
 export async function ttflFetch(url, { jar, fetchImpl = fetch, maxRedirects = 6 }) {
   let current = url
   for (let hop = 0; hop <= maxRedirects; hop++) {
+    const trusted = new URL(current).origin === TTFL
     const headers = { 'User-Agent': USER_AGENT, Accept: 'text/html' }
-    if (jar.header()) headers.Cookie = jar.header()
+    if (trusted && jar.header()) headers.Cookie = jar.header()
     const res = await fetchImpl(current, { redirect: 'manual', headers })
-    jar.update(typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [])
+    if (trusted) jar.update(typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [])
     const location = res.headers.get('location')
     if (res.status >= 300 && res.status < 400 && location) {
-      current = new URL(location, current).href
+      const next = new URL(location, current)
+      if (next.protocol === 'http:' && next.host === new URL(TTFL).host) next.protocol = 'https:'
+      current = next.href
       continue
     }
     if (!res.ok) throw new Error(`TTFL a répondu ${res.status}`)
@@ -512,7 +519,7 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
       if (left !== undefined && left <= 14) content += ` ⚠️ Cookies TTFL : expiration dans ${Math.max(left, 0)} j.`
       await notify({ title: 'Relevé TTFL ✔', content })
     } else if (got > 0) {
-      await notify({ title: 'Relevé de la nuit ✔', content: `${nightText} Le direct de l’appli est à jour.`, quiet: true })
+      await notify({ title: 'Relevé de la nuit ✔', content: `${nightText} L’onglet Scores est à jour.`, quiet: true })
     } else if (lastNightTry) {
       await notify({
         title: 'Relevé de la nuit',

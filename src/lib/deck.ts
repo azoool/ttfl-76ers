@@ -18,14 +18,7 @@ export function parisTime(startUtc: string): string {
  * Heure de fermeture du deck (heure de Paris) : 00:00 par défaut, ou le coup d'envoi du premier
  * match s'il a lieu avant minuit (matchs du week-end, matinales…).
  */
-export function deckClosing(date: string, games: Pick<Game, 'startUtc'>[]): string {
-  let earliest: Date | undefined
-  for (const g of games) {
-    const start = new Date(g.startUtc)
-    if (dayFmt.format(start) === date && (!earliest || start < earliest)) earliest = start
-  }
-  return earliest ? timeFmt.format(earliest) : '00:00'
-}
+export const deckClosing = (date: string, games: Pick<Game, 'startUtc'>[]): string => timeFmt.format(deckDeadline(date, games))
 
 /** 00:00 à Paris au début du jour `date` (heure d'hiver UTC+1, heure d'été UTC+2). */
 function parisMidnight(date: string): Date {

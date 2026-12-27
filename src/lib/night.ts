@@ -1,4 +1,4 @@
-// Logique de la section « Direct / Résultats de la nuit » : sans accès réseau, donc testable.
+// Logique de l'onglet « Scores » : sans accès réseau, donc testable.
 // Les scores en direct sont recalculés depuis les box scores ESPN avec la formule TTFL
 // (identique au score officiel : 50 joueurs sur 50 vérifiés le 9 décembre).
 import { addDays, parisToday } from './dates'
@@ -267,6 +267,12 @@ export function groupPicks(
     return a.player.localeCompare(b.player, 'fr')
   })
 }
+
+/**
+ * Le joueur n'est pas (encore) entré en jeu. Un score relevé sur TTFL prouve le contraire, même si le box score
+ * d'ESPN ne connaît pas ce joueur.
+ */
+export const isIdle = (g: Pick<PickGroup, 'played' | 'minutes' | 'score'>): boolean => (!g.played || g.minutes === 0) && !g.score
 
 /** Membres de l'équipe sans pick pour cette nuit (relevé pas encore passé, ou pick oublié). */
 export function membersWithoutPick(members: { id: string; name: string }[], picks: NightPick[]): string[] {

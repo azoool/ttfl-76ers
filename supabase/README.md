@@ -32,8 +32,8 @@ d'invitation de l'équipe donne accès aux picks de l'équipe.
 lien d'invitation), recopier le nouveau `schema.sql` et le relancer de la même façon : il met tout à niveau sans rien
 effacer. Tant que ce n'est pas fait, l'appli reste utilisable : elle retombe sur la saisie du pseudo.
 
-Le script peut être relancé sans risque. Il crée trois tables (`teams`, `members`, `picks`), active la sécurité par
-ligne, et ajoute les fonctions utilisées par l'appli (créer ou rejoindre une équipe, changer le code…).
+Le script peut être relancé sans risque. Il crée cinq tables (`teams`, `members`, `picks`, `sync_tokens`,
+`opponent_picks`), active la sécurité par ligne, et ajoute les fonctions utilisées par l'appli (créer ou rejoindre une équipe, changer le code…).
 
 ## 4. Récupérer l'adresse et la clé publique
 
@@ -68,13 +68,14 @@ et y colle le code. Le script envoie chaque jour les picks de l'équipe à la fo
   La base n'en garde que l'empreinte ; un nouveau code invalide l'ancien (à faire si le code a fuité).
 - Il faut relancer `schema.sql` (étape 3) une fois pour installer ces fonctions ; l'appli le signale tant que ce n'est pas fait.
 - Le relevé de la nuit envoie aussi les picks de l'équipe adverse du soir à `sync_opponent_picks` (table `opponent_picks`,
-  lisible par les membres de l'équipe seulement, 14 jours gardés) : relancer `schema.sql` pour l'installer. Sans elle,
+  lisible par les membres de l'équipe seulement, gardée toute la saison) : relancer `schema.sql` pour l'installer. Sans elle,
   l'onglet Scores montre seulement l'équipe.
 
 ## Ce qui est partagé, et avec qui
 
 - Uniquement avec les membres de l'équipe qui ont le code d'invitation : date, joueur et score de chaque pick **passé**.
-- Jamais le pick du soir ni les picks préparés à l'avance : TTFL les cache volontairement et l'appli ne les demande pas.
+- Jamais un pick avant que TTFL le montre à tous (vers minuit), ni les picks préparés à l'avance : TTFL les cache
+  volontairement et l'appli ne les demande pas.
 - Chaque membre accepte ce partage en rejoignant l'équipe, et peut la quitter en supprimant ses données (onglet Équipe).
 - Aucun mot de passe TTFL n'est demandé ni stocké.
 

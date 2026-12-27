@@ -7,6 +7,7 @@ import { parseRoute, TABS, type Route, type Tab } from './lib/team'
 import { useTeam } from './hooks/useTeam'
 import { fetchOpponentPicks } from './lib/sync'
 import { DisposTab } from './components/DisposTab'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ScoresTab } from './components/ScoresTab'
 import { ImportTab } from './components/ImportTab'
 import { InstallTab } from './components/InstallTab'
@@ -104,30 +105,32 @@ export default function App() {
             <button className="link" onClick={() => void team.refresh()}>
               Actualiser
             </button>
-            {team.error && <span className="syncbar-error"> — {team.error}</span>}
+            {team.error && <span className="syncbar-error" role="alert"> {team.error}</span>}
           </p>
         )}
-        {tab === 'dispos' && <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />}
-        {tab === 'scores' && (
-          <ScoresTab
-            members={members}
-            inTeam={inTeam}
-            onRefresh={() => void team.refresh()}
-            teamName={inTeam ? team.teamName : undefined}
-            loadOpponent={inTeam ? loadOpponent : undefined}
-          />
-        )}
-        {tab === 'import' && (
-          <ImportTab
-            members={members}
-            onImport={onImport}
-            onRemove={inTeam ? undefined : onRemove}
-            teamName={inTeam ? team.teamName : undefined}
-            myName={myName}
-          />
-        )}
-        {tab === 'equipe' && <TeamTab team={team} joinCode={route.joinCode} localMembers={localMembers} />}
-        {tab === 'installer' && <InstallTab />}
+        <ErrorBoundary key={tab}>
+          {tab === 'dispos' && <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />}
+          {tab === 'scores' && (
+            <ScoresTab
+              members={members}
+              inTeam={inTeam}
+              onRefresh={() => void team.refresh()}
+              teamName={inTeam ? team.teamName : undefined}
+              loadOpponent={inTeam ? loadOpponent : undefined}
+            />
+          )}
+          {tab === 'import' && (
+            <ImportTab
+              members={members}
+              onImport={onImport}
+              onRemove={inTeam ? undefined : onRemove}
+              teamName={inTeam ? team.teamName : undefined}
+              myName={myName}
+            />
+          )}
+          {tab === 'equipe' && <TeamTab team={team} joinCode={route.joinCode} localMembers={localMembers} />}
+          {tab === 'installer' && <InstallTab />}
+        </ErrorBoundary>
       </main>
 
       <nav className="tabbar" aria-label="Navigation">

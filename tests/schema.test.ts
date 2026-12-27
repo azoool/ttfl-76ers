@@ -509,6 +509,17 @@ describe('schéma Supabase', () => {
       await expect(send(token, day(0), '', [])).rejects.toThrow(/Données invalides/)
     })
 
+    it('garde les picks adverses toute la saison, pour l’onglet Scores', async () => {
+      const a = await newUser()
+      const t = await createTeam(a)
+      const token = await createToken(a, t.out_team_id)
+      for (const [offset, name] of [[-60, 'Novembre'], [-500, 'Saison passée']] as const) {
+        await rows('insert into public.opponent_picks (team_id, date, opponent, member, player) values ($1, $2::date, $3, $4, $5)', [t.out_team_id, day(offset), 'X', name, 'Y'])
+      }
+      await send(token, day(-1), 'Équipe adverse', [{ name: 'Adv1', player: 'Anthony Davis' }])
+      expect((await read(a)).map((r) => r.member)).toEqual(['Adv1', 'Novembre'])
+    })
+
     it('personne ne peut écrire directement dans la table', async () => {
       const a = await newUser()
       const t = await createTeam(a)

@@ -110,7 +110,11 @@ export function SyncCard({ team }: { team: TeamApi }) {
           Run), puis reviens ici.
         </div>
       )}
-      {state.kind === 'error' && <div className="notice bad">{state.message}</div>}
+      {state.kind === 'error' && (
+        <div className="notice bad" role="alert">
+          {state.message}
+        </div>
+      )}
       {state.kind === 'ok' && (
         <p className="muted small">
           {state.status.enabled ? `Dernier relevé : ${describeWhen(state.status.lastSyncAt)}.` : 'Pas encore activé.'}
@@ -136,7 +140,11 @@ export function SyncCard({ team }: { team: TeamApi }) {
           </div>
         </>
       )}
-      {msg && <div className={`notice ${msg.ok ? 'ok' : 'bad'}`}>{msg.text}</div>}
+      {msg && (
+        <div className={`notice ${msg.ok ? 'ok' : 'bad'}`} role={msg.ok ? 'status' : 'alert'}>
+          {msg.text}
+        </div>
+      )}
 
       <details>
         <summary>
@@ -233,8 +241,8 @@ export function SyncCard({ team }: { team: TeamApi }) {
             <CommandBlock text={cookieBookmarklet} />
             <p>
               Ouvre ensuite fantasy.trashtalk.co connecté, touche la barre d’adresse, écris <code>cookies</code> et touche la
-              suggestion étoilée <em>cookies</em>. Une fenêtre affiche le texte : « tout sélectionner », « copier ». Je n’ai pas pu
-              tester cette voie sur un téléphone : si rien ne s’affiche, utilise la voie A.
+              suggestion étoilée <em>cookies</em>. Une fenêtre affiche le texte : « tout sélectionner », « copier ». Si rien
+              ne s’affiche, utilise la voie A.
             </p>
           </li>
           <li>

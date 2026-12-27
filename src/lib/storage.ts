@@ -37,7 +37,9 @@ export function upsertMember(
   const trimmed = name.trim()
   const existing = members.find((m) => m.name.toLowerCase() === trimmed.toLowerCase())
   const byDate = new Map<string, PickLite>((existing?.picks ?? []).map((p) => [p.date, p]))
-  for (const p of picks) byDate.set(p.date, { date: p.date, player: p.player })
+  for (const { date, player, score, x2 } of picks) {
+    byDate.set(date, { date, player, ...(typeof score === 'number' ? { score } : {}), ...(x2 ? { x2 } : {}) })
+  }
   const merged = [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1))
   const next: Member = {
     id: existing?.id ?? makeId(),

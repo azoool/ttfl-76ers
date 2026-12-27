@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { availabilityRows, type Member } from '../lib/availability'
 import { loadCounted, resolveCounted, saveCounted } from '../lib/counted'
-import { daysBetween, parisToday } from '../lib/dates'
+import { daysBetween } from '../lib/dates'
 import { deckClosing } from '../lib/deck'
 import { fetchNight, fetchSeasonStats, type Night } from '../lib/espn'
 import {
@@ -17,9 +17,11 @@ import {
 import { plural } from '../lib/format'
 import { groupByTeam, type RankedRow } from '../lib/groups'
 import { formPeriodText, nextFormMode, type FormMode } from '../lib/form'
-import { opponentsByTeam } from '../lib/matchups'
+import { matchupWhen, opponentsByTeam } from '../lib/matchups'
 import { indexStats, type StatsIndex } from '../lib/seasonStats'
+import { friendlyError } from '../lib/team'
 import { playerKey } from '../lib/ttfl'
+import { useToday } from '../hooks/useToday'
 import { DuelStrip } from './DuelStrip'
 import { PlayerRow } from './PlayerRow'
 
@@ -33,8 +35,6 @@ type StatsLoad =
   | { status: 'error'; message: string }
   | { status: 'ok'; index: StatsIndex }
 
-const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
 interface DisposProps {
   members: Member[]
   goImport: () => void
@@ -45,8 +45,11 @@ interface DisposProps {
 }
 
 export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
-  const today = parisToday()
-  const [date, setDate] = useState(today)
+  const today = useToday()
+  // Sans jour choisi, la page suit le jour en cours, même si l'appli est restée ouverte depuis la veille.
+  const [picked, setPicked] = useState<string>()
+  const date = picked ?? today
+  const setDate = (day: string) => setPicked(day === today ? undefined : day)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [reload, setReload] = useState(0)
   const [stored, setStored] = useState<string[] | undefined>(() => loadCounted(scope))
@@ -69,7 +72,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
     setLoad({ status: 'loading' })
     fetchNight(date)
       .then((night) => !cancelled && setLoad({ status: 'ok', night }))
-      .catch((e) => !cancelled && setLoad({ status: 'error', message: errorMessage(e) }))
+      .catch((e) => !cancelled && setLoad({ status: 'error', message: friendlyError(e) }))
     return () => {
       cancelled = true
     }
@@ -81,7 +84,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
     setStats({ status: 'loading' })
     fetchSeasonStats()
       .then((s) => !cancelled && setStats({ status: 'ok', index: indexStats(s) }))
-      .catch((e) => !cancelled && setStats({ status: 'error', message: errorMessage(e) }))
+      .catch((e) => !cancelled && setStats({ status: 'error', message: friendlyError(e) }))
     return () => {
       cancelled = true
     }
@@ -142,6 +145,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
           onToggleFavorite={() => toggleFav(ranked.row.candidate)}
           teamLabel={teamAbbr.get(ranked.row.candidate.teamId ?? '') ?? ranked.row.candidate.team}
           opponent={opponents.get(ranked.row.candidate.teamId ?? '')}
+          when={matchupWhen(date, today)}
           mode={formMode}
           onCycleAverage={cycleAverages}
         />
@@ -169,11 +173,12 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
 
   const toggleFav = (c: Parameters<typeof toggleFavorite>[1]) => setFavorites((list) => toggleFavorite(list, c))
 
-  // Un historique qui date de plus de 2 jours risque de fausser les disponibilités.
-  const staleDays = (m: Member) => {
+  // Un historique vide ou qui date de plus de 2 jours risque de fausser les disponibilités.
+  const isStale = (m: Member) => {
     const last = m.picks[0]?.date
-    return last ? daysBetween(last, date < today ? date : today) : undefined
+    return !last || daysBetween(last, date < today ? date : today) > 2
   }
+  const stale = active.filter(isStale).map((m) => m.name)
 
   const games = load.status === 'ok' ? load.night.games : []
 
@@ -201,7 +206,6 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
         <>
           <div className="chips" role="group" aria-label="Membres comptés">
             {members.map((m) => {
-              const stale = staleDays(m)
               const off = !counted.has(m.id)
               return (
                 <button
@@ -213,7 +217,12 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                 >
                   {m.name}
                   {m.id === meId && <span className="chip-me"> · toi</span>}
-                  {stale !== undefined && stale > 2 && <span aria-label="historique à mettre à jour"> ⚠️</span>}
+                  {isStale(m) && (
+                    <span role="img" aria-label="historique à mettre à jour">
+                      {' '}
+                      ⚠️
+                    </span>
+                  )}
                 </button>
               )
             })}
@@ -230,8 +239,10 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
               </button>
             </div>
           )}
-          {active.some((m) => (staleDays(m) ?? 99) > 2) && (
-            <p className="muted small">⚠️ L’historique de ce membre a plus de 2 jours : ses disponibilités sont peut-être inexactes.</p>
+          {stale.length > 0 && (
+            <p className="muted small">
+              ⚠️ Aucun pick connu ces deux derniers jours pour {stale.join(', ')} : les disponibilités affichées sont peut-être fausses.
+            </p>
           )}
 
           <div className="filters">
@@ -254,9 +265,13 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
         </>
       )}
 
-      {load.status === 'loading' && <p className="center muted">Chargement des matchs…</p>}
+      {load.status === 'loading' && (
+        <p className="center muted" role="status">
+          Chargement des matchs…
+        </p>
+      )}
       {load.status === 'error' && (
-        <section className="card warn">
+        <section className="card warn" role="alert">
           <h2>Impossible de charger les matchs</h2>
           <p>{load.message}</p>
           <button className="btn" onClick={() => setReload((n) => n + 1)}>
@@ -266,10 +281,12 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
       )}
 
       {load.status === 'ok' && members.length > 0 && stats.status === 'loading' && (
-        <p className="center muted">Chargement des moyennes TTFL…</p>
+        <p className="center muted" role="status">
+          Chargement des moyennes TTFL…
+        </p>
       )}
       {load.status === 'ok' && members.length > 0 && stats.status === 'error' && (
-        <section className="card warn">
+        <section className="card warn" role="alert">
           <h2>Moyennes TTFL indisponibles</h2>
           <p>{stats.message}</p>
           <p className="muted small">Les joueurs restent listés, par ordre alphabétique.</p>
@@ -293,26 +310,28 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
           </div>
           {statsIndex && (
             <p className="muted small">
-              Moyenne TTFL : points TTFL par match {formPeriodText(formMode, statsIndex.season)} (stats ESPN). Touche une
-              moyenne pour changer la période de tous les joueurs.{formMode !== 'season' && ' Les listes restent classées sur la saison.'}
+              Moyenne TTFL {formPeriodText(formMode, statsIndex.season)}. Touche une moyenne pour changer de période.
+              {formMode !== 'season' && ' Les listes restent classées sur la saison.'}
             </p>
           )}
 
           <section className="team fav">
-            <button type="button" className="team-head" aria-expanded={favOpen} onClick={() => setFavOpen((o) => !o)}>
-              <span className="team-logo star-badge" aria-hidden="true">
-                ★
-              </span>
-              <span className="team-name">Favoris</span>
-              <span className="muted small">
-                {active.length > 0
-                  ? `${favFree.length} dispo · ${favBlocked.length} indispo`
-                  : plural(favRows.length, 'joueur', 'joueurs')}
-              </span>
-              <span className="chev" aria-hidden="true">
-                ▾
-              </span>
-            </button>
+            <h2 className="team-title">
+              <button type="button" className="team-head" aria-expanded={favOpen} onClick={() => setFavOpen((o) => !o)}>
+                <span className="team-logo star-badge" aria-hidden="true">
+                  ★
+                </span>
+                <span className="team-name">Favoris</span>
+                <span className="muted small">
+                  {active.length > 0
+                    ? `${favFree.length} dispo, ${favBlocked.length} indispo`
+                    : plural(favRows.length, 'joueur', 'joueurs')}
+                </span>
+                <span className="chev" aria-hidden="true">
+                  ▾
+                </span>
+              </button>
+            </h2>
 
             {favOpen && (
               <>
@@ -326,13 +345,13 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                   favList(favRows)
                 ) : (
                   <>
-                    <h3 className="fav-sub ok">Disponibles · {favFree.length}</h3>
+                    <h3 className="fav-sub ok">Disponibles ({favFree.length})</h3>
                     {favFree.length > 0 ? (
                       favList(favFree)
                     ) : (
                       <p className="muted small fav-empty">Aucun de tes favoris n’est disponible ce jour-là.</p>
                     )}
-                    <h3 className="fav-sub bad">Indisponibles · {favBlocked.length}</h3>
+                    <h3 className="fav-sub bad">Indisponibles ({favBlocked.length})</h3>
                     {favBlocked.length > 0 ? (
                       favList(favBlocked)
                     ) : (
@@ -367,25 +386,27 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
             const isOpen = searching || open.has(g.id)
             return (
               <section key={g.id} className="team">
-                <button
-                  type="button"
-                  className="team-head"
-                  aria-expanded={isOpen}
-                  onClick={() => !searching && toggleTeam(g.id)}
-                >
-                  {g.logo ? (
-                    <img className="team-logo" src={g.logo} alt="" width={32} height={32} loading="lazy" />
-                  ) : (
-                    <span className="team-logo ph" aria-hidden="true">
-                      {g.abbr}
+                <h2 className="team-title">
+                  <button
+                    type="button"
+                    className="team-head"
+                    aria-expanded={isOpen}
+                    onClick={() => !searching && toggleTeam(g.id)}
+                  >
+                    {g.logo ? (
+                      <img className="team-logo" src={g.logo} alt="" width={32} height={32} loading="lazy" />
+                    ) : (
+                      <span className="team-logo ph" aria-hidden="true">
+                        {g.abbr}
+                      </span>
+                    )}
+                    <span className="team-name">{g.name}</span>
+                    <span className="muted small">{plural(g.rows.length, 'joueur', 'joueurs')}</span>
+                    <span className="chev" aria-hidden="true">
+                      ▾
                     </span>
-                  )}
-                  <span className="team-name">{g.name}</span>
-                  <span className="muted small">{plural(g.rows.length, 'joueur', 'joueurs')}</span>
-                  <span className="chev" aria-hidden="true">
-                    ▾
-                  </span>
-                </button>
+                  </button>
+                </h2>
 
                 {isOpen && (
                   <ul className="plain">

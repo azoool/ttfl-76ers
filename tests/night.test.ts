@@ -8,6 +8,7 @@ import {
   gamesSummary,
   bestScores,
   groupPicks,
+  isIdle,
   matchup,
   membersWithoutPick,
   nightPhase,
@@ -256,6 +257,17 @@ describe('groupPicks', () => {
   it('signale le bonus x2 de chaque membre', () => {
     const groups = groupPicks([pick('A', 'Jayson Tatum'), pick('B', 'Jayson Tatum', { x2: true })], games, teamOf, boxes)
     expect(groups[0].members.map((m) => m.x2)).toEqual([false, true])
+  })
+})
+
+describe('isIdle', () => {
+  it('vrai pour un joueur sans minute ni point, pas pour un score relevé sur TTFL', () => {
+    expect(isIdle({ played: false, minutes: 0, score: 0 })).toBe(true)
+    expect(isIdle({ played: false, minutes: 0, score: undefined })).toBe(true)
+    expect(isIdle({ played: true, minutes: 0, score: 0 })).toBe(true)
+    expect(isIdle({ played: true, minutes: 31, score: 0 })).toBe(false)
+    // introuvable dans le box score d'ESPN, mais TTFL lui donne un score : il a joué
+    expect(isIdle({ played: false, minutes: 0, score: 21 })).toBe(false)
   })
 })
 

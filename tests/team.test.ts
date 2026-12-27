@@ -76,6 +76,10 @@ describe('friendlyError', () => {
     expect(friendlyError({ message: 'Anonymous sign-ins are disabled' })).toMatch(/connexions anonymes/)
     expect(friendlyError(new Error('Invalid API key'))).toMatch(/clé Supabase/)
   })
+  it('explique une réponse trop lente', () => {
+    expect(friendlyError(new DOMException('signal timed out', 'TimeoutError'))).toMatch(/trop lente/) // Chrome
+    expect(friendlyError(new DOMException('The operation timed out.', 'TimeoutError'))).toMatch(/trop lente/) // Safari, Firefox
+  })
   it('garde les messages du serveur, déjà en français', () => {
     expect(friendlyError({ message: "Code d'invitation inconnu", code: 'P0002' })).toBe("Code d'invitation inconnu")
   })

@@ -5,9 +5,14 @@
   --muted: #5b6678;
   --border: #dbe1ec;
   --brand: #0b1f3a;
+  --field-border: #7a879d;
   --accent: #f08a24;
   --accent-text: #1a0f00;
-  --ok: #1a7f45;
+  /* l'orange en texte ou en icône : assez foncé pour se lire sur fond clair */
+  --accent-ink: #b85c00;
+  --live: #c8102e;
+  --focus: #0b5fd6;
+  --ok: #17723e;
   --ok-bg: #dff5e8;
   --warn: #9a5b00;
   --warn-bg: #fff0d6;
@@ -24,7 +29,11 @@
     --text: #eef2f8;
     --muted: #9fb0c8;
     --border: #25395a;
+    --field-border: #6b82a6;
     --brand: #060d18;
+    --accent-ink: #f08a24;
+    --live: #ff7a8c;
+    --focus: #8ec5ff;
     --ok: #6fdc9a;
     --ok-bg: #12382a;
     --warn: #ffc470;
@@ -39,13 +48,17 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 html,
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 16px;
   line-height: 1.45;
 }
 
@@ -137,7 +150,7 @@ a {
   margin-top: 12px;
 }
 .btn.small {
-  min-height: 36px;
+  min-height: 40px;
   padding: 6px 10px;
   font-size: 0.85rem;
 }
@@ -155,6 +168,7 @@ a {
   margin: 14px auto;
 }
 .link {
+  position: relative;
   appearance: none;
   border: 0;
   background: none;
@@ -164,6 +178,13 @@ a {
   text-decoration: underline;
   cursor: pointer;
   padding: 0;
+}
+/* Zone tactile plus grande que le texte, sans décaler la mise en page. */
+.link::after,
+.chip.toggle::after {
+  content: '';
+  position: absolute;
+  inset: -10px -6px;
 }
 .row-actions {
   display: flex;
@@ -193,7 +214,7 @@ textarea {
   font-size: 16px; /* évite le zoom automatique d'iOS au focus */
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 10px;
   padding: 10px 12px;
 }
@@ -207,11 +228,14 @@ textarea {
   align-items: center;
   gap: 8px;
   font-size: 0.9rem;
-  min-height: 32px;
+  min-height: 44px;
 }
 .check input {
+  flex: none;
   width: 20px;
   height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 kbd {
   border: 1px solid var(--border);
@@ -254,7 +278,7 @@ select {
   width: 1.2em;
   height: 1.2em;
   vertical-align: -0.25em;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .qr {
   display: block;
@@ -347,14 +371,23 @@ select {
 }
 .duelday span,
 .duelday small {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
+}
+/* Aujourd'hui reste repérable quand un autre jour est affiché. */
+.duelday[aria-current='date'] span {
+  font-weight: 800;
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
 }
 .duelday strong {
   font-size: 1.15rem;
 }
+/* Anneau extérieur : aussi visible sur une case rouge que sur une case neutre, en clair comme en sombre. */
 .duelday.selected {
   color: var(--text);
-  box-shadow: inset 0 0 0 3px var(--text);
+  box-shadow:
+    0 0 0 1px var(--bg),
+    0 0 0 4px var(--text);
 }
 .duelday.duel {
   color: #fff;
@@ -369,11 +402,11 @@ select {
 .duelbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 8px;
+  padding: 8px 6px;
   margin-bottom: 8px;
 }
 .duelbar .btn {
@@ -389,8 +422,12 @@ select {
   text-align: center;
   line-height: 1.3;
 }
+.duelbar-text strong {
+  font-size: 0.95rem;
+  text-wrap: balance;
+}
 
-/* Direct / Résultats de la nuit : une ligne par joueur pické, pour tenir sur un écran (avec, plus tard, l'équipe adverse) */
+/* Onglet Scores : une ligne par joueur, pour que les deux équipes tiennent sur un écran */
 .night {
   padding: 6px 10px 4px;
   margin-bottom: 8px;
@@ -404,11 +441,12 @@ select {
   padding: 2px 0 4px;
 }
 .night-title {
+  margin: 0;
   font-weight: 800;
   font-size: 0.95rem;
 }
 .night-sub {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 .night-dot {
@@ -484,7 +522,7 @@ select {
   font-variant-numeric: tabular-nums;
 }
 .night-status.live {
-  color: #e0344f;
+  color: var(--live);
   font-weight: 700;
 }
 .night-score {
@@ -504,10 +542,8 @@ select {
 }
 .night-team {
   margin: 8px 0 2px;
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 0.85rem;
+  font-weight: 700;
   color: var(--muted);
 }
 .night-team-rival {
@@ -526,7 +562,7 @@ div.leader-row {
 }
 .leader-more {
   display: block;
-  margin: 6px auto 0;
+  margin: 10px auto 8px;
 }
 .night-total {
   display: flex;
@@ -543,8 +579,8 @@ div.leader-row {
   font-variant-numeric: tabular-nums;
 }
 .night-foot {
-  margin: 2px 0;
-  font-size: 0.7rem;
+  margin: 4px 0;
+  font-size: 0.78rem;
   color: var(--muted);
   text-align: center;
 }
@@ -572,8 +608,12 @@ div.leader-row {
   color: var(--muted);
 }
 .chip.toggle {
+  position: relative;
   cursor: pointer;
-  min-height: 36px;
+  min-height: 38px;
+}
+.chip.toggle::after {
+  inset: -4px -3px;
 }
 .chip.toggle.on {
   background: var(--accent);
@@ -582,8 +622,8 @@ div.leader-row {
   font-weight: 600;
 }
 .chip.toggle.off {
-  opacity: 0.55;
-  text-decoration: line-through;
+  background: none;
+  color: var(--muted);
 }
 .chip-me {
   font-weight: 400;
@@ -596,10 +636,8 @@ div.leader-row {
 }
 .fav-sub {
   margin: 12px 4px 6px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 .fav-sub.ok {
@@ -610,8 +648,13 @@ div.leader-row {
 }
 .filters {
   display: grid;
-  gap: 6px;
-  margin: 10px 0 6px;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 10px 0 2px;
+}
+.filters input[type='search'] {
+  grid-column: 1 / -1;
 }
 
 /* Liste de joueurs */
@@ -637,12 +680,12 @@ div.leader-row {
   flex: 1;
   min-width: 0;
 }
-/* Étoile des favoris : zone tactile de 40 px, sans bordure. */
+/* Étoile des favoris : zone tactile de 44 px, sans bordure. */
 .star {
   flex: none;
-  width: 40px;
-  height: 40px;
-  margin: -6px 0 -6px -8px;
+  width: 44px;
+  height: 44px;
+  margin: -8px -2px -8px -10px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -652,7 +695,7 @@ div.leader-row {
   cursor: pointer;
 }
 .star.on {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .team.fav {
   margin-bottom: 12px;
@@ -675,7 +718,7 @@ div.leader-row {
   gap: 6px;
   margin: 4px 0 0;
 }
-/* Ligne « Ce soir » d'un favori : « vs » (domicile) ou « @ » (extérieur), logo, sigle, heure */
+/* Ligne du match d'un favori : « vs » (domicile) ou « @ » (extérieur), logo, sigle, heure */
 .tonight {
   display: flex;
   align-items: center;
@@ -710,12 +753,14 @@ div.leader-row {
   background: none;
   border: 0;
   border-radius: 8px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 2px 4px;
   margin: -2px -4px;
   cursor: pointer;
 }
 .avg.form strong {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .avg strong {
   display: block;
@@ -738,6 +783,10 @@ div.leader-row {
 }
 .team {
   margin-bottom: 8px;
+}
+.team-title {
+  margin: 0;
+  font: inherit;
 }
 .team-head {
   display: flex;
@@ -893,7 +942,7 @@ div.leader-row {
 }
 summary {
   cursor: pointer;
-  min-height: 32px;
+  padding: 10px 0;
 }
 .member-row {
   display: flex;

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Member } from '../lib/availability'
 import { parseHistory, type Pick } from '../lib/parseHistory'
 import { formatDayFr } from '../lib/dates'
+import { plural } from '../lib/format'
 import { friendlyError } from '../lib/team'
 
 interface Props {
@@ -15,24 +16,26 @@ interface Props {
 }
 
 export function ImportTab({ members, onImport, onRemove, teamName, myName }: Props) {
-  const [name, setName] = useState(myName ?? '')
+  // Tant que rien n'est saisi, le pseudo de l'appareil (en équipe, il arrive après la première synchronisation).
+  const [typedName, setTypedName] = useState<string>()
+  const name = typedName ?? myName ?? ''
   const [text, setText] = useState('')
   const [done, setDone] = useState<string>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const parsed = useMemo(() => parseHistory(text), [text])
 
-  // En équipe, le pseudo de l'appareil arrive après la première synchronisation.
-  useEffect(() => {
-    if (myName && !name) setName(myName)
-  }, [myName, name])
+  const changeText = (value: string) => {
+    setText(value)
+    setDone(undefined)
+    setError(undefined)
+  }
 
   const paste = async () => {
     try {
-      setText(await navigator.clipboard.readText())
-      setDone(undefined)
+      changeText(await navigator.clipboard.readText())
     } catch {
-      // permission refusée : l'utilisateur peut coller à la main dans la zone de texte
+      setError('Le navigateur n’autorise pas la lecture du presse-papiers : colle le tableau toi-même dans la case ci-dessus.')
     }
   }
 
@@ -42,7 +45,7 @@ export function ImportTab({ members, onImport, onRemove, teamName, myName }: Pro
     setError(undefined)
     try {
       await onImport(name.trim(), parsed.picks)
-      setDone(`${parsed.picks.length} picks importés pour ${name.trim()}${teamName ? ` dans ${teamName}` : ''}.`)
+      setDone(`${plural(parsed.picks.length, 'pick importé', 'picks importés')} pour ${name.trim()}${teamName ? ` dans ${teamName}` : ''}.`)
       setText('')
     } catch (e) {
       setError(friendlyError(e))
@@ -74,7 +77,7 @@ export function ImportTab({ members, onImport, onRemove, teamName, myName }: Pro
           <span>Pseudo TTFL du joueur</span>
           <input
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setTypedName(e.target.value)}
             placeholder="ex. Knicko"
             autoCapitalize="off"
             autoCorrect="off"
@@ -87,10 +90,7 @@ export function ImportTab({ members, onImport, onRemove, teamName, myName }: Pro
           <span>Tableau copié depuis TTFL</span>
           <textarea
             value={text}
-            onChange={(e) => {
-              setText(e.target.value)
-              setDone(undefined)
-            }}
+            onChange={(e) => changeText(e.target.value)}
             rows={6}
             placeholder="2026-11-16  Yaxel Lendeborg  28  8  3 …"
           />
@@ -102,26 +102,35 @@ export function ImportTab({ members, onImport, onRemove, teamName, myName }: Pro
         </div>
 
         {text.trim() && (
-          <div className={parsed.picks.length ? 'notice ok' : 'notice bad'}>
+          <div className={parsed.picks.length ? 'notice ok' : 'notice bad'} role="status">
             {parsed.picks.length ? (
               <>
-                <strong>{parsed.picks.length} picks reconnus</strong> — du {formatDayFr(first.date)} au {formatDayFr(last.date)}.
+                <strong>{plural(parsed.picks.length, 'pick reconnu', 'picks reconnus')}</strong>,{' '}
+                {first.date === last.date ? `le ${formatDayFr(first.date)}` : `du ${formatDayFr(first.date)} au ${formatDayFr(last.date)}`}
               </>
             ) : (
               <>Aucun pick reconnu. Vérifie que tu as copié le tableau « Historique des decks ».</>
             )}
             {parsed.mismatches.length > 0 && (
-              <div>⚠️ {parsed.mismatches.length} ligne(s) dont le score ne correspond pas à la formule TTFL.</div>
+              <div>⚠️ {plural(parsed.mismatches.length, 'ligne', 'lignes')} dont le score ne correspond pas à la formule TTFL.</div>
             )}
-            {parsed.unknown.length > 0 && <div>{parsed.unknown.length} ligne(s) ignorée(s).</div>}
+            {parsed.unknown.length > 0 && <div>{plural(parsed.unknown.length, 'ligne ignorée', 'lignes ignorées')}.</div>}
           </div>
         )}
 
         <button className="btn primary big" disabled={!canImport} onClick={submit}>
           {busy ? 'Envoi…' : teamName ? 'Importer dans l’équipe' : 'Importer'}
         </button>
-        {error && <div className="notice bad">{error}</div>}
-        {done && <div className="notice ok">✓ {done}</div>}
+        {error && (
+          <div className="notice bad" role="alert">
+            {error}
+          </div>
+        )}
+        {done && (
+          <div className="notice ok" role="status">
+            {done}
+          </div>
+        )}
       </section>
 
       <section className="card">
@@ -133,7 +142,7 @@ export function ImportTab({ members, onImport, onRemove, teamName, myName }: Pro
               <div>
                 <strong>{m.name}</strong>
                 <div className="muted small">
-                  {m.picks.length} picks{m.picks[0] ? ` · dernier le ${formatDayFr(m.picks[0].date)}` : ''}
+                  {plural(m.picks.length, 'pick', 'picks')}{m.picks[0] ? ` · dernier le ${formatDayFr(m.picks[0].date)}` : ''}
                 </div>
               </div>
               {onRemove && (

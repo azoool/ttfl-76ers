@@ -186,6 +186,26 @@ describe('ttflFetch', () => {
     expect(jar.get('PHPSESSID')).toMatch(/^S\d+$/)
   })
 
+  it('n’envoie les cookies qu’à TTFL, en https, même après une redirection', async () => {
+    const seen: Array<{ url: string; cookie?: string }> = []
+    const hops: Record<string, string> = {
+      'https://fantasy.trashtalk.co/?tpl=team': 'http://fantasy.trashtalk.co/accueil',
+      'https://fantasy.trashtalk.co/accueil': 'https://ailleurs.example/page',
+    }
+    const fetchImpl = async (url: string, init: { headers: Record<string, string> }) => {
+      seen.push({ url, cookie: init.headers.Cookie })
+      const headers = new Headers(hops[url] ? { Location: hops[url] } : {})
+      if (url.includes('ailleurs')) headers.append('Set-Cookie', 'TTFLhash=PIEGE; path=/')
+      return new Response(hops[url] ? null : 'ok', { status: hops[url] ? 302 : 200, headers })
+    }
+    const jar = createJar(COOKIES)
+    await ttflFetch('https://fantasy.trashtalk.co/?tpl=team', { jar, fetchImpl })
+    expect(seen.map((s) => s.url)).toEqual(['https://fantasy.trashtalk.co/?tpl=team', 'https://fantasy.trashtalk.co/accueil', 'https://ailleurs.example/page'])
+    expect(seen[1].cookie).toContain('HASH-SECRET')
+    expect(seen[2].cookie).toBeUndefined()
+    expect(jar.get('TTFLhash')).toBe('HASH-SECRET') // un autre site ne peut pas non plus les remplacer
+  })
+
   it('refuse une réponse en erreur et une boucle de redirections', async () => {
     const jar = createJar()
     await expect(ttflFetch('https://x/', { jar, fetchImpl: async () => new Response('boom', { status: 500 }) })).rejects.toThrow(/500/)
@@ -577,7 +597,7 @@ describe('runOnce : relevé de la nuit', () => {
     expect(r).toMatchObject({ ran: true, ok: true })
     expect(r.state.night).toMatchObject({ day: '2026-12-09', attempts: 1, finished: true, found: 3 })
     expect(r.state.lastOk).toBeUndefined() // le relevé du matin reste à faire
-    expect(sent).toEqual([{ title: 'Relevé de la nuit ✔', content: '3 picks de la nuit du 9 déc. reçus. Le direct de l’appli est à jour.', quiet: true }])
+    expect(sent).toEqual([{ title: 'Relevé de la nuit ✔', content: '3 picks de la nuit du 9 déc. reçus. L’onglet Scores est à jour.', quiet: true }])
     // fini : un passage suivant ne lit plus TTFL
     const next = await run(net, { state: r.state, now: new Date('2026-12-10T00:00:00Z') })
     expect(next.r.ran).toBe(false)

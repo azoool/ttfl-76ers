@@ -18,7 +18,8 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   comme les équipes (moyenne TTFL décroissante puis nom). Les favoris qui ne jouent pas ce jour-là sont rappelés dessous
   (pastille ✕ pour les retirer). Ils sont enregistrés sur l'appareil (localStorage), pas partagés avec l'équipe.
   Dans « Favoris », les joueurs sont séparés en **disponibles** et **indisponibles** pour les membres comptés, et chaque
-  case indique, sous le nom, la ligne « Ce soir » : « vs » + logo + sigle quand le joueur joue à domicile, « @ » à l'extérieur, puis l'heure du match (heure de Paris).
+  case indique, sous le nom, le match du jour affiché (« Ce soir », « Demain » ou la date) : « vs » + logo + sigle quand le
+  joueur joue à domicile, « @ » à l'extérieur, puis l'heure du match (heure de Paris).
   **Profil** : dans une équipe, seul ton propre membre est compté par défaut (tu vois tes disponibilités, pas celles de
   tout le monde) ; les pastilles de membres, « Moi seul » et « Toute l'équipe » changent ce choix, qui est mémorisé sur
   l'appareil.
@@ -38,7 +39,7 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   Les scores TTFL sont recalculés depuis les box scores ESPN avec la formule TTFL
   (identiques aux scores officiels : 50 joueurs sur 50 vérifiés le 2026-12-09), relus chaque minute tant qu'un match
   n'est pas fini et si la page est visible (≈ 45 Ko par match commencé à chaque fois, pour le classement). Seuls les
-  picks déjà relevés dans l'équipe s'affichent : voir « Relevé automatique ».
+  picks déjà relevés dans l'équipe s'affichent (45 derniers jours pour l'équipe) : voir « Relevé automatique ».
 - **Importer** : on colle le tableau `?tpl=historique` de TTFL ; le parseur reconnaît chaque pick et vérifie le score avec la formule TTFL.
 - **Installer** : parcours adapté à l'appareil (bouton d'installation Android, guide en 3 étapes sur iPhone,
   aide si le lien est ouvert dans WhatsApp/Instagram), QR code et bouton Partager.
@@ -90,8 +91,9 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     Les soirs de confrontation, il lit aussi la page de l'équipe adverse (`?tpl=equipe&id=N`, table `FRANCHISES` des
     30 comptes de franchise, adversaire trouvé sur le scoreboard ESPN) et l'envoie à `sync_opponent_picks`.
   - Il réutilise les fonctions de lecture du script du navigateur (`ttfl-releve.user.js`, même dossier), donc une seule
-    logique à maintenir. Testé contre un faux TTFL et un faux Supabase (`tests/releve-termux.test.ts`) ; **pas encore
-    éprouvé sur un vrai téléphone** : le comportement réel de la reconnexion par cookies se vérifie au premier `setup`.
+    logique à maintenir. Testé contre un faux TTFL et un faux Supabase (`tests/releve-termux.test.ts`), et en service sur
+    un vrai téléphone depuis le 2026-12-11.
+  - Les cookies ne partent que vers `https://fantasy.trashtalk.co` : une redirection vers un autre site est suivie sans eux.
 
 ## Commandes
 
@@ -102,6 +104,13 @@ npm test           # tests unitaires (vitest)
 npm run build      # vérification TypeScript + build de production dans dist/
 npm run icons      # régénère les icônes PNG à partir des SVG
 ```
+
+## Accessibilité
+
+Règles à garder quand on touche à l'interface (WCAG 2.1 AA) : contraste d'au moins 4,5:1 pour le texte et 3:1 pour les
+icônes et les champs, en thème clair **et** sombre ; l'orange `--accent` sert de fond, jamais de texte (utiliser
+`--accent-ink`) ; contour visible au clavier (`:focus-visible`) ; zone tactile d'environ 40 px au moins, sauf les lignes
+de l'onglet Scores, volontairement serrées ; messages d'erreur annoncés (`role="alert"`).
 
 Pour prévisualiser un parcours d'installation depuis un ordinateur : ajouter `?platform=ios`
 (ou `ios-chrome`, `ios-inapp`, `android`, `android-firefox`, `android-inapp`, `desktop`, `installed`)

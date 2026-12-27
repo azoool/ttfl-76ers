@@ -29,6 +29,8 @@ interface Props {
   teamLabel?: string
   /** adversaire du jour : « vs » + logo à domicile, « @ » + logo à l'extérieur */
   opponent?: Opponent
+  /** jour de ce match, devant l'adversaire : « Ce soir », « Demain » ou la date */
+  when?: string
   /** période des moyennes, la même pour tous les joueurs */
   mode: FormMode
   /** toucher une moyenne change la période de tous les joueurs */
@@ -60,7 +62,7 @@ function averageView(mode: FormMode, stat: RankedRow['stat'], recent: Recent): {
   }
 }
 
-export function PlayerRow({ ranked: { row: r, stat }, active, favorite, onToggleFavorite, teamLabel, opponent, mode, onCycleAverage }: Props) {
+export function PlayerRow({ ranked: { row: r, stat }, active, favorite, onToggleFavorite, teamLabel, opponent, when, mode, onCycleAverage }: Props) {
   const inj = r.candidate.injury ? injuryBadge(r.candidate.injury.status) : undefined
   const blocked = active.filter((m) => r.perMember[m.id].state !== 'free')
   const name = r.candidate.name
@@ -107,7 +109,7 @@ export function PlayerRow({ ranked: { row: r, stat }, active, favorite, onToggle
           )}
           {opponent && (
             <div className="tonight" title={matchupLabel(opponent)}>
-              Ce soir <span className="vs">{matchupSymbol(opponent)}</span>
+              {when} <span className="vs">{matchupSymbol(opponent)}</span>
               {opponent.team.logo ? (
                 <img className="opp-logo" src={opponent.team.logo} alt={opponent.team.name} width={22} height={22} loading="lazy" />
               ) : null}
@@ -128,9 +130,11 @@ export function PlayerRow({ ranked: { row: r, stat }, active, favorite, onToggle
         </button>
       </div>
       <div className="player-avail">
-        <span className={`pill ${r.freeCount === r.total ? 'ok' : r.freeCount === 0 ? 'none' : 'some'}`}>
-          {r.freeCount}/{r.total} dispo{r.freeCount > 1 ? 's' : ''}
-        </span>
+        {r.total > 0 && (
+          <span className={`pill ${r.freeCount === r.total ? 'ok' : r.freeCount === 0 ? 'none' : 'some'}`}>
+            {r.freeCount}/{r.total} dispo{r.freeCount > 1 ? 's' : ''}
+          </span>
+        )}
         {blocked.map((m) => (
           <span key={m.id} className="chip small">
             {m.name} · {lockLabel(r.perMember[m.id])}

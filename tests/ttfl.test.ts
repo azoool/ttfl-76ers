@@ -27,6 +27,14 @@ describe('playerKey', () => {
 })
 
 describe('upsertMember', () => {
+  it('garde le score et le bonus x2 de chaque pick', () => {
+    const [m] = upsertMember([], 'Alice', [{ date: '2026-11-01', player: 'A', score: 41, x2: true }, { date: '2026-11-02', player: 'B' }], new Date(), () => 'id1')
+    expect(m.picks).toEqual([
+      { date: '2026-11-02', player: 'B' },
+      { date: '2026-11-01', player: 'A', score: 41, x2: true },
+    ])
+  })
+
   const t = new Date('2026-11-17T10:00:00Z')
 
   it('crée un membre puis fusionne ses picks par date sans doublon', () => {

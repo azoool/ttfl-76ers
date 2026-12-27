@@ -146,6 +146,9 @@ export function friendlyError(e: unknown): string {
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
     return 'Pas de connexion à Internet. Réessaie dans un instant.'
   }
+  if (/timed out|timeout/i.test(msg)) {
+    return 'La connexion est trop lente ou coupée. Réessaie dans un instant.'
+  }
   if (/anonymous sign-ins are disabled/i.test(msg)) {
     return 'Les connexions anonymes ne sont pas activées dans Supabase (Authentication → Sign In / Providers).'
   }

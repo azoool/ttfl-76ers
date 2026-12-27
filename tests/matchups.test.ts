@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Game, TeamRef } from '../src/lib/espn'
-import { matchupLabel, matchupSymbol, matchupTime, opponentsByTeam } from '../src/lib/matchups'
+import { matchupLabel, matchupSymbol, matchupTime, matchupWhen, opponentsByTeam } from '../src/lib/matchups'
 
 const team = (id: string, abbr: string, name: string, logo?: string): TeamRef => ({ id, abbr, name, logo })
 const PHI = team('20', 'PHI', 'Philadelphia 76ers', 'phi.png')
@@ -44,6 +44,15 @@ describe('matchupSymbol / matchupLabel', () => {
   it('décrit le match en toutes lettres', () => {
     expect(matchupLabel({ team: BOS, atHome: true, startUtc: '2026-11-25T01:00:00Z' })).toBe('À domicile contre Boston Celtics')
     expect(matchupLabel({ team: PHI, atHome: false, startUtc: '2026-11-25T01:00:00Z' })).toBe('À l’extérieur chez Philadelphia 76ers')
+  })
+})
+
+describe('matchupWhen', () => {
+  it('ne dit « Ce soir » que pour aujourd’hui', () => {
+    expect(matchupWhen('2026-12-27', '2026-12-27')).toBe('Ce soir')
+    expect(matchupWhen('2026-12-28', '2026-12-27')).toBe('Demain')
+    expect(matchupWhen('2026-12-29', '2026-12-27')).toBe('Mar. 29 déc.')
+    expect(matchupWhen('2026-12-26', '2026-12-27')).toBe('Sam. 26 déc.')
   })
 })
 

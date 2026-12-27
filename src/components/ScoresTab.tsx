@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCurrentNight, useNight, type NightView, type OpponentLoader } from '../hooks/useNight'
-import { parisToday } from '../lib/dates'
+import { useToday } from '../hooks/useToday'
+import { daysBetween } from '../lib/dates'
 import { parisTime } from '../lib/deck'
-import { compactClock, gamesSummary, matchup, shortName, teamTotal, type PickGroup, type ScoreLine } from '../lib/night'
+import { compactClock, gamesSummary, isIdle, matchup, shortName, teamTotal, type PickGroup, type ScoreLine } from '../lib/night'
+import { WINDOW_DAYS } from '../lib/sync'
 import { DuelStrip } from './DuelStrip'
 
 interface Props {
@@ -55,7 +57,7 @@ function PickList({ groups, open, onToggle, prefix, over }: { groups: PickGroup[
     <ul className="night-list">
       {groups.map((g) => {
         const key = `${prefix}:${g.key}`
-        const st = status(g.game, !g.played || g.minutes === 0, over)
+        const st = status(g.game, isIdle(g), over)
         const shown = open === key
         const who = g.members.map((m) => m.name).join(', ')
         return (
@@ -124,7 +126,7 @@ const title = (view: NightView) => (view.phase === 'results' ? 'Résultats de la
  * dessous, et seul les autres soirs, les meilleurs scores TTFL. En direct dès la fermeture du deck.
  */
 export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }: Props) {
-  const today = parisToday()
+  const today = useToday()
   const current = useCurrentNight()
   const [picked, setPicked] = useState<string>()
   const date = picked ?? current
@@ -147,7 +149,9 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
     if (!view) {
       return (
         <div className="card night">
-          <p className="night-foot">{failed ? 'ESPN injoignable pour le moment, nouvel essai dans une minute.' : 'Chargement des scores…'}</p>
+          <p className="night-foot" role="status">
+            {failed ? 'ESPN injoignable pour le moment, nouvel essai dans une minute.' : 'Chargement des scores…'}
+          </p>
         </div>
       )
     }
@@ -172,10 +176,10 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
     return (
       <div className="card night">
         <div className="night-head">
-          <span className="night-title">
+          <h2 className="night-title">
             {live && <span className="night-dot" aria-hidden="true" />}
             {title(view)}
-          </span>
+          </h2>
           <span className="night-sub">{sub}</span>
         </div>
 
@@ -184,7 +188,11 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
             <h3 className="night-team">{teamName ?? 'Mon équipe'}</h3>
             {groups.length === 0 ? (
               <p className="night-foot">
-                {live ? 'Les picks de cette nuit n’ont pas encore été relevés pour l’équipe.' : 'Aucun pick relevé ce soir-là pour l’équipe.'}
+                {live
+                  ? 'Les picks de cette nuit n’ont pas encore été relevés pour l’équipe.'
+                  : daysBetween(view.date, today) > WINDOW_DAYS
+                    ? `Les picks de l’équipe ne s’affichent que sur les ${WINDOW_DAYS} derniers jours.`
+                    : 'Aucun pick relevé ce soir-là pour l’équipe.'}
               </p>
             ) : (
               <>
@@ -207,9 +215,9 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
             ) : (
               inTeam && (
                 <>
-                  <h3 className="night-team night-team-rival">Équipe adverse · {rival.name}</h3>
+                  <h3 className="night-team night-team-rival">Équipe adverse ({rival.name})</h3>
                   <p className="night-foot">
-                    {live ? 'Ses picks arrivent avec le relevé de la nuit, peu après minuit.' : 'Ses picks n’ont pas été relevés ce soir-là.'}
+                    {live ? 'Ses picks arrivent avec le relevé de la nuit, peu après minuit.' : 'Ses picks ne sont pas disponibles pour ce soir-là.'}
                   </p>
                 </>
               )
@@ -225,9 +233,9 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
         )}
 
         <p className="night-foot">
-          {failed ? 'ESPN injoignable pour le moment — ' : ''}
-          {unread > 0 ? `${unread} match${unread > 1 ? 's' : ''} illisible${unread > 1 ? 's' : ''} — ` : ''}
-          {view.phase === 'results' ? 'scores finaux' : `scores provisoires, mis à jour à ${parisTime(new Date(updatedAt).toISOString())}`}
+          {failed && 'ESPN injoignable pour le moment. '}
+          {unread > 0 && `${unread} match${unread > 1 ? 's' : ''} illisible${unread > 1 ? 's' : ''}. `}
+          {over ? 'Scores finaux.' : `Scores provisoires, mis à jour à ${parisTime(new Date(updatedAt).toISOString())}.`}
         </p>
       </div>
     )

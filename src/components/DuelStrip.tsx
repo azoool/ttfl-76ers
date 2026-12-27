@@ -34,7 +34,7 @@ export function DuelStrip({ date, today, onSelect }: Props) {
 
   return (
     <>
-      <div className="duelstrip" role="group" aria-label="Jours de confrontation">
+      <div className="duelstrip" role="group" aria-label="Choix du jour">
         {stripDays(date, today).map((day) => {
           const duel = duelOn(day)
           const about = !duels ? '' : duel ? `, confrontation contre ${theTeam(duel.nickname)}` : ', pas de confrontation'
