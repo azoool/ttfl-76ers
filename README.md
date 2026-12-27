@@ -105,11 +105,21 @@ npm run build      # vérification TypeScript + build de production dans dist/
 npm run icons      # régénère les icônes PNG à partir des SVG
 ```
 
+## Design
+
+- **Le terrain** (`src/components/Court.tsx`) est le seul élément spectaculaire : les soirs de confrontation, un terrain
+  coupé par la ligne médiane, notre moitié en bleu 76ers, l'autre à la couleur de la franchise affrontée.
+- **La couleur a un sens** : bleu = nous et ce qui se touche ; rouge = jour de confrontation et direct ; couleur d'une
+  franchise (`src/lib/franchises.ts`) = cette équipe-là. Le reste est neutre.
+- **Pas de boîtes** : des surfaces bord à bord et des lignes serrées, pour voir le plus de joueurs possible.
+- **Archivo** (licence OFL) est servie par l'appli, sans site tiers : largeur normale pour lire, étroite pour les chiffres.
+- Icônes dans `src/components/Icon.tsx`, pas d'emojis (leur dessin change d'un téléphone à l'autre).
+
 ## Accessibilité
 
 Règles à garder quand on touche à l'interface (WCAG 2.1 AA) : contraste d'au moins 4,5:1 pour le texte et 3:1 pour les
-icônes et les champs, en thème clair **et** sombre ; l'orange `--accent` sert de fond, jamais de texte (utiliser
-`--accent-ink`) ; contour visible au clavier (`:focus-visible`) ; zone tactile d'environ 40 px au moins, sauf les lignes
+icônes et les champs, en thème clair **et** sombre (vérifié par `tests/couleurs.test.ts`) ; le bleu `--accent` sert de
+fond, `--accent-ink` de texte ; contour visible au clavier (`:focus-visible`) ; zone tactile d'environ 40 px au moins, sauf les lignes
 de l'onglet Scores, volontairement serrées ; messages d'erreur annoncés (`role="alert"`).
 
 Pour prévisualiser un parcours d'installation depuis un ordinateur : ajouter `?platform=ios`

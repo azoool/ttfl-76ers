@@ -29,7 +29,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // Le script de relevé est téléchargé par l'extension (Tampermonkey…), pas utilisé par l'appli : ni en cache hors ligne,
         // ni remplacé par la page d'accueil quand on ouvre son adresse. Pareil pour la version Termux (.mjs).
         globIgnores: ['**/*.user.js'],

@@ -8,6 +8,7 @@ import { useTeam } from './hooks/useTeam'
 import { fetchOpponentPicks } from './lib/sync'
 import { DisposTab } from './components/DisposTab'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { Icon } from './components/Icon'
 import { ScoresTab } from './components/ScoresTab'
 import { ImportTab } from './components/ImportTab'
 import { InstallTab } from './components/InstallTab'
@@ -79,34 +80,34 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1>TTFL 76ersFR</h1>
+        {(tab === 'dispos' || tab === 'scores') && inTeam && (
+          <button className={`sync${team.status === 'loading' ? ' loading' : ''}`} onClick={() => void team.refresh()}>
+            <span className="sr-only">Actualiser les picks de l’équipe. </span>
+            {team.status === 'loading' ? 'Mise à jour…' : syncedAt ? `À jour à ${syncedAt}` : 'Pas synchronisé'}
+            <Icon name="actualiser" />
+          </button>
+        )}
       </header>
 
       <main className="content">
         {showBanner && (
           <div className="banner">
-            <span>📲 Installe l’appli sur ton écran d’accueil</span>
+            <span>Installe l’appli sur ton écran d’accueil</span>
             <span className="banner-actions">
               <button className="btn small primary" onClick={() => go('installer')}>
                 Comment ?
               </button>
-              <button className="btn small" onClick={dismissBanner} aria-label="Masquer">
-                ✕
+              <button className="btn small icon-only" onClick={dismissBanner} aria-label="Masquer">
+                <Icon name="fermer" />
               </button>
             </span>
           </div>
         )}
 
-        {(tab === 'dispos' || tab === 'scores') && inTeam && (
-          <p className="syncbar">
-            👥 {team.teamName}
-            {' · '}
-            {team.status === 'loading' ? 'synchronisation…' : syncedAt ? `à jour à ${syncedAt}` : 'pas encore synchronisé'}
-            {' · '}
-            <button className="link" onClick={() => void team.refresh()}>
-              Actualiser
-            </button>
-            {team.error && <span className="syncbar-error" role="alert"> {team.error}</span>}
-          </p>
+        {(tab === 'dispos' || tab === 'scores') && inTeam && team.error && (
+          <div className="notice bad" role="alert">
+            {team.error}
+          </div>
         )}
         <ErrorBoundary key={tab}>
           {tab === 'dispos' && <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />}
@@ -136,7 +137,7 @@ export default function App() {
       <nav className="tabbar" aria-label="Navigation">
         {TABS.map((t) => (
           <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => go(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
-            <span aria-hidden="true">{t.icon}</span>
+            <Icon name={t.id} />
             {t.label}
           </button>
         ))}

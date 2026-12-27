@@ -4,6 +4,7 @@ import { parseHistory, type Pick } from '../lib/parseHistory'
 import { formatDayFr } from '../lib/dates'
 import { plural } from '../lib/format'
 import { friendlyError } from '../lib/team'
+import { Icon } from './Icon'
 
 interface Props {
   members: Member[]
@@ -112,7 +113,7 @@ export function ImportTab({ members, onImport, onRemove, teamName, myName }: Pro
               <>Aucun pick reconnu. Vérifie que tu as copié le tableau « Historique des decks ».</>
             )}
             {parsed.mismatches.length > 0 && (
-              <div>⚠️ {plural(parsed.mismatches.length, 'ligne', 'lignes')} dont le score ne correspond pas à la formule TTFL.</div>
+              <div><Icon name="alerte" /> {plural(parsed.mismatches.length, 'ligne', 'lignes')} dont le score ne correspond pas à la formule TTFL.</div>
             )}
             {parsed.unknown.length > 0 && <div>{plural(parsed.unknown.length, 'ligne ignorée', 'lignes ignorées')}.</div>}
           </div>
@@ -142,7 +143,7 @@ export function ImportTab({ members, onImport, onRemove, teamName, myName }: Pro
               <div>
                 <strong>{m.name}</strong>
                 <div className="muted small">
-                  {plural(m.picks.length, 'pick', 'picks')}{m.picks[0] ? ` · dernier le ${formatDayFr(m.picks[0].date)}` : ''}
+                  {plural(m.picks.length, 'pick', 'picks')}{m.picks[0] ? `, dernier le ${formatDayFr(m.picks[0].date)}` : ''}
                 </div>
               </div>
               {onRemove && (

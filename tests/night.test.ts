@@ -274,7 +274,7 @@ describe('isIdle', () => {
 describe('gamesSummary', () => {
   it('résume l’état des matchs de la nuit', () => {
     const g = (state: Game['state']) => game(state + Math.random(), BOS, ATL, '2026-12-11T00:30:00Z', state)
-    expect(gamesSummary([g('in'), g('in'), g('pre'), g('post'), g('post'), g('post')])).toBe('2 matchs en cours · 1 à venir · 3 terminés')
+    expect(gamesSummary([g('in'), g('in'), g('pre'), g('post'), g('post'), g('post')])).toBe('2 matchs en cours, 1 à venir, 3 terminés')
     expect(gamesSummary([g('in')])).toBe('1 match en cours')
   })
 })

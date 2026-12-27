@@ -326,10 +326,9 @@ function InTeam({ team }: { team: TeamApi }) {
   return (
     <>
       <section className="card">
-        <h2>👥 {team.teamName}</h2>
+        <h2>{team.teamName}</h2>
         <p className="muted small">
-          {team.status === 'loading' ? 'Synchronisation…' : at ? `À jour à ${at}` : 'Pas encore synchronisé'}
-          {' · '}
+          {team.status === 'loading' ? 'Synchronisation…' : at ? `À jour à ${at}.` : 'Pas encore synchronisé.'}{' '}
           <button className="link" onClick={() => void team.refresh()}>
             Actualiser
           </button>

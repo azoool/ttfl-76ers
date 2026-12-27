@@ -204,7 +204,7 @@ export function fetchRecentGames(athleteId: string): Promise<GameLine[]> {
 
 /** Les jours de confrontation, tirés du calendrier des 76ers (reports et ajouts d'ESPN repris sous 3 h). */
 export function fetchSixersDuels(): Promise<Duel[]> {
-  return cached('duels1', 3 * 3_600_000, async () => parseSchedule(await getJson<RawSchedule>(`${BASE}/teams/${SIXERS_ID}/schedule`)))
+  return cached('duels2', 3 * 3_600_000, async () => parseSchedule(await getJson<RawSchedule>(`${BASE}/teams/${SIXERS_ID}/schedule`)))
 }
 
 export interface Night {

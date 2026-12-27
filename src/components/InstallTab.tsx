@@ -33,7 +33,7 @@ export function InstallCard({ platform }: { platform: PlatformInfo }) {
   if (platform.standalone || installed) {
     return (
       <section className="card">
-        <h2>✅ Appli installée</h2>
+        <h2>Appli installée</h2>
         <p>Tu l’utilises déjà depuis ton écran d’accueil.</p>
       </section>
     )
@@ -156,7 +156,7 @@ export function ShareCard() {
           </button>
         )}
         <button className="btn" onClick={copy}>
-          {copied ? 'Lien copié ✓' : 'Copier le lien'}
+          {copied ? 'Lien copié' : 'Copier le lien'}
         </button>
       </div>
       {qr && <img className="qr" src={qr} width={240} height={240} alt="QR code du lien de l’appli" />}

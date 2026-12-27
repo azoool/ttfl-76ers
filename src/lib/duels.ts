@@ -17,6 +17,8 @@ export interface Duel {
   nickname: string
   /** les 76ers reçoivent */
   atHome: boolean
+  /** logo de l'adversaire */
+  logo?: string
 }
 
 /** Ce qu'on lit de la réponse `teams/20/schedule` d'ESPN. */
@@ -26,7 +28,7 @@ export interface RawSchedule {
     competitions?: Array<{
       competitors?: Array<{
         homeAway?: string
-        team: { id: string; abbreviation?: string; shortDisplayName?: string; displayName?: string }
+        team: { id: string; abbreviation?: string; shortDisplayName?: string; displayName?: string; logos?: { href?: string }[] }
       }>
       status?: { type?: { name?: string } }
     }>
@@ -54,7 +56,8 @@ export function parseSchedule(raw: RawSchedule): Duel[] {
     if (!me || !abbr || !nickname) continue
     readable++
     if (NOT_PLAYED.has(comp?.status?.type?.name ?? '')) continue
-    duels.push({ date: nbaDay(e.date), abbr, nickname, atHome: me.homeAway === 'home' })
+    const logo = other?.team.logos?.[0]?.href
+    duels.push({ date: nbaDay(e.date), abbr, nickname, atHome: me.homeAway === 'home', ...(logo ? { logo } : {}) })
   }
   if (events.length > 0 && readable === 0) throw new Error('Format du calendrier ESPN inattendu.')
   return duels.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))

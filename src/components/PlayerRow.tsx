@@ -5,6 +5,7 @@ import { FORM_GAMES, formAverage, type FormMode, type GameLine } from '../lib/fo
 import { avgFormat, plural } from '../lib/format'
 import type { RankedRow } from '../lib/groups'
 import { matchupLabel, matchupSymbol, matchupTime, type Opponent } from '../lib/matchups'
+import { Icon } from './Icon'
 
 function injuryBadge(status: string): { label: string; cls: string } {
   const s = status.toLowerCase()
@@ -17,6 +18,13 @@ function lockLabel(info: LockInfo): string {
   if (info.state === 'picked') return 'pick du jour'
   if (info.daysLeft !== undefined) return `${info.daysLeft} j`
   return 'réservé'
+}
+
+/** Un seul membre compté : une phrase suffit, « 1/1 dispo » n'apprend rien. */
+function soloLabel(info: LockInfo): string {
+  if (info.state === 'free') return 'Dispo'
+  if (info.state === 'picked') return 'Pick du jour'
+  return info.daysLeft !== undefined ? `Bloqué encore ${info.daysLeft} j` : 'Réservé'
 }
 
 interface Props {
@@ -85,62 +93,68 @@ export function PlayerRow({ ranked: { row: r, stat }, active, favorite, onToggle
     }
   }, [mode, id])
 
+  const allFree = r.freeCount === r.total
+  // Dans les favoris, le titre « Disponibles » le dit déjà.
+  const showState = r.total > 0 && !(allFree && opponent)
   return (
-    <li className="player">
-      <div className="player-head">
-        <button
-          type="button"
-          className={`star ${favorite ? 'on' : ''}`}
-          aria-pressed={favorite}
-          aria-label={favorite ? `Retirer ${name} des favoris` : `Ajouter ${name} aux favoris`}
-          onClick={onToggleFavorite}
-        >
-          {favorite ? '★' : '☆'}
-        </button>
-        <div className="player-id">
+    <li className={`player${r.total > 0 && r.freeCount === 0 ? ' blocked' : ''}`}>
+      <button
+        type="button"
+        className={`star ${favorite ? 'on' : ''}`}
+        aria-pressed={favorite}
+        aria-label={favorite ? `Retirer ${name} des favoris` : `Ajouter ${name} aux favoris`}
+        onClick={onToggleFavorite}
+      >
+        <Icon name="etoile" filled={favorite} />
+      </button>
+      <div className="player-id">
+        <div className="player-name">
           <strong>{name}</strong>
-          {teamLabel && <span className="muted"> · {teamLabel}</span>}
-          {r.candidate.position && <span className="muted"> · {r.candidate.position}</span>}
-          {' '}
+          <span className="player-pos">{[teamLabel, r.candidate.position].filter(Boolean).join(' ')}</span>
           {inj && (
             <span className={`badge ${inj.cls}`} title={r.candidate.injury?.comment}>
               {inj.label}
             </span>
           )}
-          {opponent && (
-            <div className="tonight" title={matchupLabel(opponent)}>
-              {when} <span className="vs">{matchupSymbol(opponent)}</span>
-              {opponent.team.logo ? (
-                <img className="opp-logo" src={opponent.team.logo} alt={opponent.team.name} width={22} height={22} loading="lazy" />
-              ) : null}
-              <strong>{opponent.team.abbr}</strong>
-              <span>· {matchupTime(opponent)}</span>
-            </div>
-          )}
         </div>
-        <button
-          type="button"
-          className={`avg ${mode !== 'season' ? 'form' : ''}`}
-          title={`${view.title} (toucher pour changer, pour tous les joueurs : saison, 10 derniers, 5 derniers)`}
-          aria-label={`${view.value}, ${view.caption}. Changer la période des moyennes de tous les joueurs`}
-          onClick={onCycleAverage}
-        >
-          <strong>{view.value}</strong>
-          <small>{view.caption}</small>
-        </button>
-      </div>
-      <div className="player-avail">
-        {r.total > 0 && (
-          <span className={`pill ${r.freeCount === r.total ? 'ok' : r.freeCount === 0 ? 'none' : 'some'}`}>
-            {r.freeCount}/{r.total} dispo{r.freeCount > 1 ? 's' : ''}
-          </span>
+        {opponent && (
+          <div className="tonight" title={matchupLabel(opponent)}>
+            {when} <span className="vs">{matchupSymbol(opponent)}</span>
+            {opponent.team.logo ? (
+              <img className="opp-logo" src={opponent.team.logo} alt={opponent.team.name} width={20} height={20} loading="lazy" />
+            ) : null}
+            <strong>{opponent.team.abbr}</strong>
+            <span>à {matchupTime(opponent)}</span>
+          </div>
         )}
-        {blocked.map((m) => (
-          <span key={m.id} className="chip small">
-            {m.name} · {lockLabel(r.perMember[m.id])}
-          </span>
-        ))}
+        {showState && (
+          <div className="player-avail">
+            {r.total === 1 ? (
+              <span className={`state ${allFree ? 'ok' : 'none'}`}>{soloLabel(r.perMember[active[0].id])}</span>
+            ) : (
+              <span className={`state ${allFree ? 'ok' : r.freeCount === 0 ? 'none' : 'some'}`}>
+                {allFree ? 'Dispo pour tous' : r.freeCount === 0 ? 'Dispo pour personne' : `${r.freeCount} dispo${r.freeCount > 1 ? 's' : ''} sur ${r.total}`}
+              </span>
+            )}
+            {r.total > 1 &&
+              blocked.map((m) => (
+                <span key={m.id} className="lock">
+                  {m.name} <b>{lockLabel(r.perMember[m.id])}</b>
+                </span>
+              ))}
+          </div>
+        )}
       </div>
+      <button
+        type="button"
+        className={`avg ${mode !== 'season' ? 'form' : ''}`}
+        title={`${view.title} (toucher pour changer, pour tous les joueurs : saison, 10 derniers, 5 derniers)`}
+        aria-label={`${view.value}, ${view.caption}. Changer la période des moyennes de tous les joueurs`}
+        onClick={onCycleAverage}
+      >
+        <strong>{view.value}</strong>
+        <small>{view.caption}</small>
+      </button>
     </li>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { availabilityRows, type Member } from '../lib/availability'
 import { loadCounted, resolveCounted, saveCounted } from '../lib/counted'
 import { daysBetween } from '../lib/dates'
@@ -15,6 +15,7 @@ import {
   toggleFavorite,
 } from '../lib/favorites'
 import { plural } from '../lib/format'
+import { franchiseColor } from '../lib/franchises'
 import { groupByTeam, type RankedRow } from '../lib/groups'
 import { formPeriodText, nextFormMode, type FormMode } from '../lib/form'
 import { matchupWhen, opponentsByTeam } from '../lib/matchups'
@@ -23,6 +24,7 @@ import { friendlyError } from '../lib/team'
 import { playerKey } from '../lib/ttfl'
 import { useToday } from '../hooks/useToday'
 import { DuelStrip } from './DuelStrip'
+import { Icon } from './Icon'
 import { PlayerRow } from './PlayerRow'
 
 type Load =
@@ -181,18 +183,23 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
   const stale = active.filter(isStale).map((m) => m.name)
 
   const games = load.status === 'ok' ? load.night.games : []
+  // Moi d'abord : la rangée défile, et c'est le membre que je règle le plus.
+  const chips = [...members].sort((a, b) => Number(b.id === meId) - Number(a.id === meId))
 
   return (
     <>
-      <DuelStrip date={date} today={today} onSelect={setDate} />
-
-      {load.status === 'ok' && (
-        <p className="muted small center">
-          {games.length === 0
-            ? 'Aucun match ce jour-là.'
-            : `${games.length} match${games.length > 1 ? 's' : ''} · fermeture du deck à ${deckClosing(date, games)} (heure de Paris)`}
-        </p>
-      )}
+      <DuelStrip
+        date={date}
+        today={today}
+        onSelect={setDate}
+        note={
+          load.status !== 'ok'
+            ? undefined
+            : games.length === 0
+              ? 'Aucun match ce jour-là.'
+              : `${plural(games.length, 'match', 'matchs')}, le deck ferme à ${deckClosing(date, games)}`
+        }
+      />
 
       {members.length === 0 ? (
         <section className="card">
@@ -204,8 +211,23 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
         </section>
       ) : (
         <>
-          <div className="chips" role="group" aria-label="Membres comptés">
-            {members.map((m) => {
+          <div className="who-head">
+            <h2 id="qui">Disponible pour</h2>
+            {members.length > 1 && (
+              <>
+                {meId && (
+                  <button className="link" onClick={countOnlyMe}>
+                    Moi seul
+                  </button>
+                )}
+                <button className="link" onClick={countAll}>
+                  Toute l’équipe
+                </button>
+              </>
+            )}
+          </div>
+          <div className="chips who" role="group" aria-labelledby="qui">
+            {chips.map((m) => {
               const off = !counted.has(m.id)
               return (
                 <button
@@ -216,32 +238,15 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                   title={m.picks[0] ? `Dernier pick connu : ${m.picks[0].date}` : 'Aucun pick'}
                 >
                   {m.name}
-                  {m.id === meId && <span className="chip-me"> · toi</span>}
-                  {isStale(m) && (
-                    <span role="img" aria-label="historique à mettre à jour">
-                      {' '}
-                      ⚠️
-                    </span>
-                  )}
+                  {m.id === meId && ' (toi)'}
+                  {isStale(m) && <Icon name="alerte" label="historique à mettre à jour" />}
                 </button>
               )
             })}
           </div>
-          {members.length > 1 && (
-            <div className="chips-actions">
-              {meId && (
-                <button className="link" onClick={countOnlyMe}>
-                  Moi seul
-                </button>
-              )}
-              <button className="link" onClick={countAll}>
-                Toute l’équipe
-              </button>
-            </div>
-          )}
           {stale.length > 0 && (
             <p className="muted small">
-              ⚠️ Aucun pick connu ces deux derniers jours pour {stale.join(', ')} : les disponibilités affichées sont peut-être fausses.
+              <Icon name="alerte" /> Aucun pick connu ces deux derniers jours pour {stale.join(', ')} : les disponibilités affichées sont peut-être fausses.
             </p>
           )}
 
@@ -298,38 +303,17 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
 
       {load.status === 'ok' && members.length > 0 && stats.status !== 'loading' && (
         <>
-          <div className="listbar">
-            <p className="muted small">
-              {plural(rows.length, 'joueur', 'joueurs')} · {plural(groups.length, 'équipe', 'équipes')}
-            </p>
-            {!searching && groups.length > 1 && (
-              <button className="link" onClick={toggleAllTeams}>
-                {allOpen ? 'Tout replier' : 'Tout déplier'}
-              </button>
-            )}
-          </div>
-          {statsIndex && (
-            <p className="muted small">
-              Moyenne TTFL {formPeriodText(formMode, statsIndex.season)}. Touche une moyenne pour changer de période.
-              {formMode !== 'season' && ' Les listes restent classées sur la saison.'}
-            </p>
-          )}
-
           <section className="team fav">
             <h2 className="team-title">
               <button type="button" className="team-head" aria-expanded={favOpen} onClick={() => setFavOpen((o) => !o)}>
-                <span className="team-logo star-badge" aria-hidden="true">
-                  ★
-                </span>
+                <Icon name="etoile" filled />
                 <span className="team-name">Favoris</span>
-                <span className="muted small">
+                <span className="team-count">
                   {active.length > 0
                     ? `${favFree.length} dispo, ${favBlocked.length} indispo`
                     : plural(favRows.length, 'joueur', 'joueurs')}
                 </span>
-                <span className="chev" aria-hidden="true">
-                  ▾
-                </span>
+                <Icon name="bas" />
               </button>
             </h2>
 
@@ -338,7 +322,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                 {favRows.length === 0 ? (
                   <p className="muted small fav-empty">
                     {favorites.length === 0
-                      ? 'Touche l’étoile ☆ à côté d’un joueur, dans les équipes ci-dessous, pour le retrouver ici.'
+                      ? 'Touche l’étoile à côté d’un joueur, dans les équipes ci-dessous, pour le retrouver ici.'
                       : 'Aucun de tes favoris ne correspond aux filtres ou ne joue ce jour-là.'}
                   </p>
                 ) : active.length === 0 ? (
@@ -373,7 +357,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                         aria-label={`Retirer ${f.name} des favoris`}
                         onClick={() => setFavorites((list) => removeFavorite(list, f.key))}
                       >
-                        {f.name} ✕
+                        {f.name} <Icon name="fermer" />
                       </button>
                     ))}
                   </div>
@@ -382,10 +366,24 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
             )}
           </section>
 
+          <div className="listbar">
+            <h2>Toutes les équipes</h2>
+            {!searching && groups.length > 1 && (
+              <button className="link" onClick={toggleAllTeams}>
+                {allOpen ? 'Tout replier' : 'Tout déplier'}
+              </button>
+            )}
+          </div>
+          <p className="muted small">
+            {plural(rows.length, 'joueur', 'joueurs')} de {plural(groups.length, 'équipe', 'équipes')}.
+            {statsIndex && ` Moyennes TTFL ${formPeriodText(formMode, statsIndex.season)}, touche-les pour changer.`}
+            {formMode !== 'season' && ' Les listes restent classées sur la saison.'}
+          </p>
+
           {groups.map((g) => {
             const isOpen = searching || open.has(g.id)
             return (
-              <section key={g.id} className="team">
+              <section key={g.id} className="team" style={{ '--franchise': franchiseColor(g.abbr) } as CSSProperties}>
                 <h2 className="team-title">
                   <button
                     type="button"
@@ -401,10 +399,8 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                       </span>
                     )}
                     <span className="team-name">{g.name}</span>
-                    <span className="muted small">{plural(g.rows.length, 'joueur', 'joueurs')}</span>
-                    <span className="chev" aria-hidden="true">
-                      ▾
-                    </span>
+                    <span className="team-count">{plural(g.rows.length, 'joueur', 'joueurs')}</span>
+                    <Icon name="bas" />
                   </button>
                 </h2>
 

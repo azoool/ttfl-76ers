@@ -288,7 +288,7 @@ export function gamesSummary(games: Game[]): string {
   if (count('in')) parts.push(plural(count('in'), 'match en cours', 'matchs en cours'))
   if (count('pre')) parts.push(plural(count('pre'), 'à venir', 'à venir'))
   if (count('post')) parts.push(plural(count('post'), 'terminé', 'terminés'))
-  return parts.join(' · ')
+  return parts.join(', ')
 }
 
 // ── Affichage compact ──

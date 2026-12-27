@@ -45,6 +45,12 @@ describe('parseSchedule', () => {
     ])
   })
 
+  it('garde le logo de l’adversaire quand ESPN le donne', () => {
+    const e = event('2026-11-25T22:00Z', HEAT, true)
+    Object.assign(e.competitions[0].competitors[1].team, { logos: [{ href: 'https://exemple.test/mia.png' }] })
+    expect(parseSchedule({ events: [e] })[0].logo).toBe('https://exemple.test/mia.png')
+  })
+
   it('écarte un match reporté ou annulé', () => {
     const raw: RawSchedule = {
       events: [

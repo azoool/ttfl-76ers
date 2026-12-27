@@ -1,44 +1,58 @@
+/*
+ * Règles de cette feuille :
+ * - la couleur a un sens. Bleu 76ers : nous, et ce qui se touche. Rouge : jour de confrontation et direct. Couleur d'une
+ *   franchise (--franchise) : cette équipe-là. Vert / ambre / rouge sombre : disponibilité et messages.
+ * - le terrain (.court) est le seul élément spectaculaire ; autour, des surfaces pleine largeur, sans boîtes ni ombres.
+ * - une seule police, Archivo : largeur normale pour lire, étroite et grasse pour les chiffres et les titres.
+ * - contrastes vérifiés par tests/couleurs.test.ts dans les deux thèmes.
+ */
 :root {
-  --bg: #f4f6fa;
+  --bg: #e9eef5;
   --surface: #ffffff;
-  --text: #121a2b;
-  --muted: #5b6678;
-  --border: #dbe1ec;
+  --text: #0c1b33;
+  --muted: #51607a;
+  --border: #d3dbe7;
+  --field-border: #74839b;
   --brand: #0b1f3a;
-  --field-border: #7a879d;
-  --accent: #f08a24;
-  --accent-text: #1a0f00;
-  /* l'orange en texte ou en icône : assez foncé pour se lire sur fond clair */
-  --accent-ink: #b85c00;
+  --accent: #006bb6;
+  --accent-text: #ffffff;
+  /* le bleu en texte ou en icône */
+  --accent-ink: #005a9c;
+  --duel: #c8102e;
   --live: #c8102e;
+  --star: #b85c00;
   --focus: #0b5fd6;
-  --ok: #17723e;
+  --ok: #17693a;
   --ok-bg: #dff5e8;
-  --warn: #9a5b00;
+  --warn: #8a5200;
   --warn-bg: #fff0d6;
-  --bad: #b3261e;
+  --bad: #ab231c;
   --bad-bg: #fde4e2;
-  --radius: 14px;
+  --gutter: 16px;
+  --topbar: calc(48px + env(safe-area-inset-top));
+  /* largeur étroite d'Archivo */
+  --narrow: 72%;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #0a1422;
-    --surface: #12233b;
-    --text: #eef2f8;
-    --muted: #9fb0c8;
-    --border: #25395a;
-    --field-border: #6b82a6;
-    --brand: #060d18;
-    --accent-ink: #f08a24;
-    --live: #ff7a8c;
+    --bg: #071529;
+    --surface: #0e2341;
+    --text: #f1f5fb;
+    --muted: #a5b6d0;
+    --border: #21395c;
+    --field-border: #6d86ab;
+    --brand: #071529;
+    --accent-ink: #7cc0f5;
+    --live: #ff8494;
+    --star: #f7a13e;
     --focus: #8ec5ff;
-    --ok: #6fdc9a;
+    --ok: #74dd9e;
     --ok-bg: #12382a;
     --warn: #ffc470;
     --warn-bg: #3a2b0e;
-    --bad: #ff9d96;
+    --bad: #ffa29b;
     --bad-bg: #3d1a18;
   }
 }
@@ -58,7 +72,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Archivo', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.45;
 }
 
@@ -68,18 +82,69 @@ body {
   flex-direction: column;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.25em;
+}
+
+/* En-tête */
 .topbar {
-  background: var(--brand);
-  color: #fff;
-  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
   position: sticky;
   top: 0;
   z-index: 5;
+  height: var(--topbar);
+  padding: env(safe-area-inset-top) var(--gutter) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--brand);
+  color: #fff;
 }
 .topbar h1 {
   margin: 0;
-  font-size: 1.15rem;
-  letter-spacing: 0.02em;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-stretch: var(--narrow);
+  word-spacing: 0.12em;
+}
+.sync {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: #c9d8ec;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.topbar :focus-visible {
+  outline-color: #8ec5ff;
+  outline-offset: -3px;
+}
+.sync.loading .icon {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .content {
@@ -87,32 +152,40 @@ body {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: 16px 16px calc(84px + env(safe-area-inset-bottom));
+  padding: 12px var(--gutter) calc(84px + env(safe-area-inset-bottom));
 }
 
 h2 {
   margin: 0 0 8px;
-  font-size: 1.1rem;
+  font-size: 1.35rem;
+  font-weight: 750;
+  font-stretch: 82%;
+  word-spacing: 0.08em;
+  line-height: 1.2;
 }
 p {
   margin: 0 0 10px;
 }
 a {
-  color: inherit;
-  text-decoration-color: var(--accent);
+  color: var(--accent-ink);
   text-underline-offset: 3px;
 }
 
+/* Surface pleine largeur : bord à bord sur téléphone, ce qui laisse 32 px de plus aux lignes de joueurs. */
+.card,
+.team {
+  margin-inline: calc(-1 * var(--gutter));
+}
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px;
-  margin-bottom: 14px;
+  padding: 18px var(--gutter);
+  margin-bottom: 10px;
 }
 .card.warn {
   background: var(--warn-bg);
-  border-color: var(--warn);
+}
+.content > .card:first-child {
+  margin-top: -12px;
 }
 
 .muted {
@@ -128,13 +201,13 @@ a {
 /* Boutons */
 .btn {
   appearance: none;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--field-border);
+  background: transparent;
   color: var(--text);
-  border-radius: 12px;
-  padding: 10px 14px;
+  border-radius: 8px;
+  padding: 10px 16px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
   min-height: 44px;
 }
@@ -151,40 +224,45 @@ a {
 }
 .btn.small {
   min-height: 40px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   font-size: 0.85rem;
 }
-.btn.icon {
-  width: 44px;
-  font-size: 1.4rem;
+.btn.small.icon-only {
+  width: 40px;
   padding: 0;
 }
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.btn.danger {
+  color: var(--bad);
+  border-color: var(--bad);
 }
-.center-btn {
-  display: block;
-  margin: 14px auto;
+.btn:active {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  background: none;
+  border: 1px dashed var(--field-border);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 .link {
   position: relative;
   appearance: none;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--accent-ink);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
   cursor: pointer;
   padding: 0;
 }
 /* Zone tactile plus grande que le texte, sans décaler la mise en page. */
-.link::after,
-.chip.toggle::after {
+.link::after {
   content: '';
   position: absolute;
-  inset: -10px -6px;
+  inset: -11px -6px;
 }
 .row-actions {
   display: flex;
@@ -196,13 +274,13 @@ a {
 /* Formulaires */
 .field {
   display: block;
-  margin: 12px 0;
+  margin: 14px 0;
 }
 .field > span {
   display: block;
-  font-size: 0.85rem;
-  color: var(--muted);
-  margin-bottom: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-bottom: 5px;
 }
 input[type='text'],
 input[type='search'],
@@ -213,10 +291,20 @@ textarea {
   font: inherit;
   font-size: 16px; /* évite le zoom automatique d'iOS au focus */
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--field-border);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 10px 12px;
+  min-height: 46px;
+}
+.card input,
+.card select,
+.card textarea {
+  background: var(--bg);
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 textarea {
   resize: vertical;
@@ -227,28 +315,30 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   min-height: 44px;
 }
 .check input {
   flex: none;
   width: 20px;
   height: 20px;
+  min-height: 0;
   margin: 0;
   accent-color: var(--accent);
 }
 kbd {
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  border: 1px solid var(--field-border);
+  border-radius: 4px;
   padding: 0 5px;
+  font-family: inherit;
   font-size: 0.85em;
 }
 
 .notice {
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 10px 12px;
   margin: 10px 0;
-  font-size: 0.92rem;
+  font-size: 0.95rem;
 }
 .notice.ok {
   background: var(--ok-bg);
@@ -262,17 +352,20 @@ kbd {
   background: var(--warn-bg);
   color: var(--warn);
 }
-select {
-  min-height: 44px;
-}
 
 /* Étapes d'installation */
 .steps {
   margin: 8px 0 0;
-  padding-left: 1.3rem;
+  padding-left: 1.4rem;
 }
 .steps li {
-  margin: 8px 0;
+  margin: 10px 0;
+  padding-left: 4px;
+}
+.steps li::marker {
+  font-weight: 750;
+  font-stretch: var(--narrow);
+  color: var(--accent-ink);
 }
 .inline-icon {
   width: 1.2em;
@@ -282,8 +375,8 @@ select {
 }
 .qr {
   display: block;
-  margin: 12px auto;
-  border-radius: 12px;
+  margin: 14px auto;
+  border-radius: 8px;
   border: 8px solid #fff;
 }
 
@@ -293,13 +386,10 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: var(--warn-bg);
-  color: var(--text);
-  border: 1px solid var(--warn);
-  border-radius: var(--radius);
-  padding: 8px 10px 8px 14px;
-  margin-bottom: 14px;
-  font-size: 0.9rem;
+  background: var(--surface);
+  margin: -12px calc(-1 * var(--gutter)) 12px;
+  padding: 8px 12px 8px var(--gutter);
+  font-size: 0.95rem;
 }
 .banner-actions {
   display: flex;
@@ -328,50 +418,63 @@ select {
   font: inherit;
   font-size: 0.75rem;
   font-weight: 600;
+  font-stretch: 90%;
   min-height: 58px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  cursor: pointer;
-}
-.tabbar button span {
-  font-size: 1.3rem;
-  line-height: 1;
-}
-.tabbar button.active {
-  color: var(--text);
-  box-shadow: inset 0 3px 0 var(--accent);
-}
-
-/* Frise des jours : les confrontations TTFL (jours de match des 76ers) en rouge, le jour affiché cerclé. */
-.duelstrip {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-  margin-bottom: 8px;
-}
-.duelday {
-  appearance: none;
-  min-width: 0;
-  height: 70px;
   padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  line-height: 1.2;
+  gap: 3px;
+  cursor: pointer;
+}
+.tabbar .icon {
+  width: 24px;
+  height: 24px;
+}
+.tabbar button.active {
+  color: var(--accent-ink);
+  font-weight: 750;
+}
+.tabbar button:focus-visible {
+  outline-offset: -4px;
+}
+
+/* Frise des jours : seules les confrontations sont peintes, en rouge ; le jour affiché est cerclé. */
+.duelstrip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.duelday {
+  appearance: none;
+  min-width: 0;
+  height: 64px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
   font: inherit;
   color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
   cursor: pointer;
 }
 .duelday span,
 .duelday small {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
+}
+.duelday small {
+  min-height: 1.15em;
+}
+.duelday strong {
+  font-size: 1.35rem;
+  font-weight: 750;
+  font-stretch: var(--narrow);
+  line-height: 1.1;
 }
 /* Aujourd'hui reste repérable quand un autre jour est affiché. */
 .duelday[aria-current='date'] span {
@@ -379,75 +482,155 @@ select {
   text-decoration: underline 2px;
   text-underline-offset: 3px;
 }
-.duelday strong {
-  font-size: 1.15rem;
+.duelday.duel {
+  color: #fff;
+  background: var(--duel);
 }
-/* Anneau extérieur : aussi visible sur une case rouge que sur une case neutre, en clair comme en sombre. */
+.duelday.duel small {
+  font-weight: 750;
+  font-stretch: 80%;
+}
+/* Anneau extérieur : aussi visible sur une case rouge que sur le fond, en clair comme en sombre. */
 .duelday.selected {
-  color: var(--text);
   box-shadow:
     0 0 0 1px var(--bg),
     0 0 0 4px var(--text);
 }
-.duelday.duel {
-  color: #fff;
-  background: #c8102e;
-  border-color: #c8102e;
-}
-.duelday.duel small {
-  font-weight: 800;
+.duelday.selected:not(.duel) {
+  color: var(--text);
 }
 
-/* Sous la frise : l'annonce de la confrontation, entre les flèches jour par jour */
-.duelbar {
+/* Le jour affiché, entre les flèches : hauteur fixe, pour que les flèches restent sous le pouce. */
+.dayline {
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 8px 6px;
-  margin-bottom: 8px;
+  margin: 8px -12px 6px;
+  min-height: 52px;
 }
-.duelbar .btn {
+.arrow {
   flex: none;
+  appearance: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--accent-ink);
+  font-size: 1.35rem;
+  cursor: pointer;
 }
-.duelbar-text {
+.dayline-text {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
   text-align: center;
-  line-height: 1.3;
 }
-.duelbar-text strong {
+.dayline-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+}
+.dayline h2 {
+  margin: 0;
+}
+.dayline p {
+  margin: 0;
+  min-height: 1.45em;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.noduel {
+  margin: 0 0 14px;
   font-size: 0.95rem;
+  text-align: center;
   text-wrap: balance;
+}
+
+/* La confrontation : un terrain vu de dessus, une moitié par équipe. */
+.court {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  overflow: hidden;
+  color: #fff;
+}
+.court-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  opacity: 0.32;
+}
+.court-half {
+  min-width: 0;
+  min-height: 60px;
+  padding: 10px 26px 10px 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  background: var(--franchise);
+}
+.court-half:last-child {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 12px 10px 26px;
+  text-align: right;
+}
+.court-half:last-child .court-logo {
+  order: 1;
+}
+/* Fond blanc : tous les logos restent lisibles, sur toutes les couleurs. */
+.court-logo {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 3px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #fff;
+}
+.court-name {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.2rem;
+  font-weight: 750;
+  font-stretch: var(--narrow);
+}
+.court-total {
+  position: relative;
+  grid-column: 1 / -1;
+  order: 2;
+  margin-top: 4px;
+  font-size: 3.6rem;
+  font-weight: 800;
+  font-stretch: 66%;
+  line-height: 0.95;
+  font-variant-numeric: tabular-nums;
+}
+/* Le nom passe au-dessus du rond central : il peut s'en approcher. */
+.court.scored .court-half {
+  padding-right: 6px;
+  gap: 0 8px;
+}
+.court.scored .court-half:last-child {
+  padding: 10px 12px 10px 6px;
+}
+.court.scored .court-name {
+  font-size: 1.05rem;
 }
 
 /* Onglet Scores : une ligne par joueur, pour que les deux équipes tiennent sur un écran */
 .night {
-  padding: 6px 10px 4px;
-  margin-bottom: 8px;
-}
-.night-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 8px;
-  padding: 2px 0 4px;
-}
-.night-title {
-  margin: 0;
-  font-weight: 800;
-  font-size: 0.95rem;
-}
-.night-sub {
-  font-size: 0.78rem;
-  color: var(--muted);
+  padding-block: 6px 12px;
 }
 .night-dot {
   display: inline-block;
@@ -455,7 +638,7 @@ select {
   height: 8px;
   margin-right: 6px;
   border-radius: 50%;
-  background: #c8102e;
+  background: var(--live);
   animation: night-pulse 1.4s ease-in-out infinite;
 }
 @keyframes night-pulse {
@@ -464,7 +647,8 @@ select {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .night-dot {
+  .night-dot,
+  .sync.loading .icon {
     animation: none;
   }
 }
@@ -476,14 +660,14 @@ select {
 .night-row {
   appearance: none;
   width: 100%;
-  min-height: 28px;
+  min-height: 30px;
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto auto 3.4em;
-  gap: 6px;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto 3.1em;
+  gap: 7px;
   align-items: center;
   padding: 0;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   text-align: left;
   color: inherit;
   background: none;
@@ -491,10 +675,12 @@ select {
   border-top: 1px solid var(--border);
   cursor: pointer;
 }
+.night-list li:first-child > .night-row {
+  border-top: 0;
+}
 .night-logo {
-  width: 16px;
-  height: 16px;
-  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
   padding: 1px;
   object-fit: contain;
   border-radius: 50%;
@@ -505,9 +691,12 @@ select {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-stretch: 86%;
 }
-.night-match {
-  font-size: 0.7rem;
+.night-match,
+.night-status {
+  font-size: 0.8rem;
+  font-stretch: 80%;
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -515,274 +704,174 @@ select {
 .night-match-score {
   color: var(--text);
 }
-.night-status {
-  font-size: 0.7rem;
-  color: var(--muted);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 .night-status.live {
   color: var(--live);
   font-weight: 700;
 }
 .night-score {
   text-align: right;
-  font-weight: 800;
+  font-size: 1.15rem;
+  font-weight: 750;
+  font-stretch: var(--narrow);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .night-times {
-  font-size: 0.72rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--muted);
 }
 .night-members {
-  padding: 0 0 4px 22px;
-  font-size: 0.75rem;
+  padding: 0 0 6px 25px;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 .night-team {
-  margin: 8px 0 2px;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 22px 0 4px;
+  font-size: 1.05rem;
+  font-weight: 750;
+  font-stretch: 82%;
 }
-.night-team-rival {
-  margin-top: 16px;
+.night-team:first-child {
+  margin-top: 6px;
+}
+/* Rappelle la moitié de terrain de l'équipe. */
+.swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--franchise);
+  box-shadow: 0 0 0 1px var(--field-border);
 }
 .leader-rank {
-  flex: none;
-  width: 1.5rem;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.85rem;
+  font-stretch: var(--narrow);
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 div.leader-row {
-  grid-template-columns: 1.5rem 16px minmax(0, 1fr) auto auto 3.4em;
+  grid-template-columns: 1.2rem 18px minmax(0, 1fr) auto auto 2.4em;
   cursor: default;
 }
 .leader-more {
   display: block;
-  margin: 10px auto 8px;
+  margin: 14px auto 10px;
 }
 .night-total {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 4px 0 2px;
-  border-top: 2px solid var(--border);
-  font-size: 0.85rem;
+  padding-top: 5px;
+  border-top: 2px solid var(--field-border);
+  font-size: 0.95rem;
   font-weight: 700;
 }
 .night-total-score {
-  font-size: 1.05rem;
+  font-size: 1.35rem;
   font-weight: 800;
+  font-stretch: var(--narrow);
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 .night-foot {
-  margin: 4px 0;
-  font-size: 0.78rem;
+  margin: 6px 0;
+  font-size: 0.85rem;
   color: var(--muted);
-  text-align: center;
 }
 
 /* Membres, filtres */
+.who-head,
+.listbar {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+.who-head h2,
+.listbar h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.05rem;
+}
+.listbar {
+  margin: 24px 0 2px;
+}
 .chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 8px 0;
+  gap: 8px;
+}
+/* Une seule rangée qui défile : à dix membres, les pastilles occupaient un tiers de l'écran. */
+.chips.who {
+  margin-inline: calc(-1 * var(--gutter));
+  padding: 8px var(--gutter);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 14px calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 14px calc(100% - 36px), transparent);
 }
 .chip {
-  display: inline-block;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  flex: none;
+  border: 1px solid var(--field-border);
+  background: none;
   color: var(--text);
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
 }
 .chip.small {
-  font-size: 0.78rem;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 .chip.toggle {
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
   cursor: pointer;
-  min-height: 38px;
-}
-.chip.toggle::after {
-  inset: -4px -3px;
 }
 .chip.toggle.on {
   background: var(--accent);
   color: var(--accent-text);
   border-color: var(--accent);
-  font-weight: 600;
+  font-weight: 650;
 }
-.chip.toggle.off {
-  background: none;
-  color: var(--muted);
+.icon-alerte {
+  color: var(--warn);
 }
-.chip-me {
-  font-weight: 400;
-  font-size: 0.78rem;
-}
-.chips-actions {
-  display: flex;
-  gap: 14px;
-  margin: 2px 2px 6px;
-}
-.fav-sub {
-  margin: 12px 4px 6px;
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--muted);
-}
-.fav-sub.ok {
-  color: var(--ok);
-}
-.fav-sub.bad {
-  color: var(--bad);
+.chip.toggle.on .icon-alerte {
+  color: inherit;
 }
 .filters {
   display: grid;
   grid-template-columns: auto auto;
   justify-content: space-between;
   gap: 2px 12px;
-  margin: 10px 0 2px;
+  margin: 4px 0;
 }
 .filters input[type='search'] {
   grid-column: 1 / -1;
 }
 
-/* Liste de joueurs */
+/* Liste de joueurs : une surface continue, une ligne par joueur */
 .plain {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.player {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 10px 12px;
-  margin-bottom: 8px;
-}
-.player-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-}
-.player-id {
-  flex: 1;
-  min-width: 0;
-}
-/* Étoile des favoris : zone tactile de 44 px, sans bordure. */
-.star {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  margin: -8px -2px -8px -10px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-}
-.star.on {
-  color: var(--accent-ink);
-}
-.team.fav {
-  margin-bottom: 12px;
-}
-.team-logo.star-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 1.1rem;
-}
-.fav-empty {
-  margin: 8px 4px;
-}
-.fav-benched {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0;
-}
-/* Ligne du match d'un favori : « vs » (domicile) ou « @ » (extérieur), logo, sigle, heure */
-.tonight {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 4px;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-.tonight .vs {
-  font-weight: 700;
-}
-.tonight strong {
-  color: var(--text);
-}
-/* Fond blanc : les logos sombres restent lisibles en thème sombre. */
-.opp-logo {
-  width: 22px;
-  height: 22px;
-  box-sizing: border-box;
-  padding: 1px;
-  object-fit: contain;
-  border-radius: 50%;
-  background: #fff;
-}
-.avg {
-  flex: none;
-  text-align: right;
-  line-height: 1.15;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: 8px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 2px 4px;
-  margin: -2px -4px;
-  cursor: pointer;
-}
-.avg.form strong {
-  color: var(--accent-ink);
-}
-.avg strong {
-  display: block;
-  font-size: 1.15rem;
-}
-.avg small {
-  color: var(--muted);
-  font-size: 0.7rem;
-}
-
-/* Une liste déroulante par équipe */
-.listbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.listbar p {
-  margin: 6px 0;
-}
 .team {
-  margin-bottom: 8px;
+  margin-bottom: 2px;
+}
+.team .plain {
+  background: var(--surface);
 }
 .team-title {
   margin: 0;
@@ -791,32 +880,58 @@ div.leader-row {
 .team-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 52px;
-  padding: 8px 12px;
+  min-height: 54px;
+  padding: 8px var(--gutter);
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 0;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.team-head[aria-expanded='true'] {
-  border-color: var(--accent);
+.team-head:focus-visible {
+  outline-offset: -4px;
+}
+/* Équipe dépliée : l'en-tête prend sa couleur et reste en vue pendant qu'on parcourt ses joueurs. */
+.team:not(.fav) .team-title:has([aria-expanded='true']) {
+  position: sticky;
+  top: var(--topbar);
+  z-index: 2;
+}
+.team:not(.fav) .team-head[aria-expanded='true'] {
+  background: var(--franchise);
+  color: #fff;
+}
+.team:not(.fav) .team-head[aria-expanded='true']:focus-visible {
+  outline-color: #fff;
 }
 .team-name {
   flex: 1;
   min-width: 0;
+  font-size: 1.1rem;
   font-weight: 700;
+  font-stretch: 86%;
+}
+.team-count {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.team:not(.fav) .team-head[aria-expanded='true'] .team-count {
+  color: inherit;
+}
+.team-head .icon-bas {
+  transition: transform 0.15s;
+}
+.team-head[aria-expanded='true'] .icon-bas {
+  transform: rotate(180deg);
 }
 /* Fond blanc : les logos sombres (Spurs, Nets…) restent lisibles en thème sombre. */
 .team-logo {
   flex: none;
-  width: 32px;
-  height: 32px;
-  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
   padding: 2px;
   object-fit: contain;
   border-radius: 50%;
@@ -826,48 +941,166 @@ div.leader-row {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.6rem;
+  font-size: 0.65rem;
   font-weight: 800;
-  color: #121a2b;
+  color: #0c1b33;
 }
-.chev {
-  color: var(--muted);
-  transition: transform 0.15s;
+.team.fav {
+  background: var(--surface);
+  padding-bottom: 8px;
 }
-.team-head[aria-expanded='true'] .chev {
-  transform: rotate(180deg);
+.team-head .icon-etoile {
+  width: 34px;
+  height: 26px;
+  color: var(--star);
 }
-.team .plain {
-  margin-top: 8px;
-}
-.player-avail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-  align-items: center;
-}
-.pill {
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 0.8rem;
+.fav-sub {
+  margin: 8px var(--gutter) 0;
+  font-size: 0.9rem;
   font-weight: 700;
 }
-.pill.ok {
-  background: var(--ok-bg);
+.fav-sub.ok {
   color: var(--ok);
 }
-.pill.some {
-  background: var(--warn-bg);
+.fav-sub.bad {
+  color: var(--muted);
+}
+.team.fav > p {
+  margin: 6px var(--gutter);
+}
+.fav-benched {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px var(--gutter) 4px;
+}
+
+.player {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 6px;
+  padding: 7px var(--gutter) 7px 6px;
+  border-top: 1px solid var(--border);
+}
+.plain > .player:first-child {
+  border-top: 0;
+}
+.player-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  line-height: 1.3;
+}
+.player-name strong {
+  font-size: 1.05rem;
+  font-weight: 650;
+  font-stretch: 90%;
+}
+.player-pos {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+/* Personne ne peut le prendre : la ligne s'efface derrière les joueurs disponibles. */
+.player.blocked .player-name strong,
+.player.blocked .avg strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+.star {
+  appearance: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.star.on {
+  color: var(--star);
+}
+.player-avail,
+.tonight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-size: 0.88rem;
+}
+.player-avail {
+  gap: 2px 12px;
+}
+.tonight {
+  color: var(--muted);
+}
+.tonight strong {
+  color: var(--text);
+}
+.opp-logo {
+  width: 20px;
+  height: 20px;
+  padding: 1px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #fff;
+}
+.state {
+  font-weight: 650;
+}
+.state.ok {
+  color: var(--ok);
+}
+.state.some {
   color: var(--warn);
 }
-.pill.none {
-  background: var(--bad-bg);
-  color: var(--bad);
+.state.none {
+  color: var(--muted);
 }
-.badge {
+.lock {
+  color: var(--muted);
+}
+.lock b {
+  font-weight: 650;
+  color: var(--text);
+}
+.avg {
+  appearance: none;
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   border-radius: 8px;
-  padding: 1px 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.15;
+  text-align: right;
+  cursor: pointer;
+}
+.avg strong {
+  display: block;
+  font-size: 1.45rem;
+  font-weight: 750;
+  font-stretch: var(--narrow);
+  font-variant-numeric: tabular-nums;
+}
+.avg.form strong {
+  color: var(--accent-ink);
+}
+.avg small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.badge {
+  border-radius: 4px;
+  padding: 1px 6px;
   font-size: 0.75rem;
   font-weight: 700;
   white-space: nowrap;
@@ -883,75 +1116,77 @@ div.leader-row {
 .badge.muted {
   background: var(--bg);
 }
-
 .badge.ok {
-  background: var(--ok-bg);
-  color: var(--ok);
+  background: var(--accent);
+  color: var(--accent-text);
 }
-.btn.danger {
-  color: var(--bad);
-  border-color: var(--bad);
-}
-.syncbar {
-  margin: 0 0 10px;
-  font-size: 0.85rem;
-  color: var(--muted);
-  text-align: center;
-}
-.syncbar-error {
-  color: var(--bad);
-}
+
+/* Équipe : codes, commandes, membres */
 .code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 1.8rem;
-  font-weight: 700;
-  letter-spacing: 0.2em;
+  font-size: 2.4rem;
+  font-weight: 800;
+  font-stretch: var(--narrow);
+  letter-spacing: 0.14em;
   text-align: center;
   background: var(--bg);
-  border: 1px dashed var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 10px;
-  margin: 10px 0;
+  margin: 12px 0;
 }
 .code.long {
-  font-size: 1.15rem;
-  letter-spacing: 0.08em;
+  font-size: 1.3rem;
+  letter-spacing: 0.06em;
   overflow-wrap: anywhere;
 }
 /* Commandes à copier (guide Termux) */
 .cmd {
-  margin: 8px 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  margin: 10px 0;
+  border-radius: 8px;
   background: var(--bg);
 }
 .cmd pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px;
   overflow-x: auto;
-  font: 0.78rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 0.8rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre;
 }
 .cmd .btn {
-  margin: 0 8px 8px;
+  margin: 0 10px 10px;
+}
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
 }
 .code-input {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 summary {
   cursor: pointer;
-  padding: 10px 0;
+  padding: 11px 0;
 }
 .member-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  padding: 8px 0;
+  padding: 9px 0;
   border-top: 1px solid var(--border);
 }
 .member-row:first-child {
   border-top: 0;
+}
+
+/* Tablette et ordinateur : la colonne ne touche plus les bords, les surfaces s'arrondissent. */
+@media (min-width: 752px) {
+  .card,
+  .banner {
+    border-radius: 10px;
+  }
+  .chips.who {
+    flex-wrap: wrap;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }

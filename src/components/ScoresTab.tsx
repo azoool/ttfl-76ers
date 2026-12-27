@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCurrentNight, useNight, type NightView, type OpponentLoader } from '../hooks/useNight'
 import { useToday } from '../hooks/useToday'
 import { daysBetween } from '../lib/dates'
 import { parisTime } from '../lib/deck'
+import { plural } from '../lib/format'
+import { franchiseColor, SIXERS_COLOR } from '../lib/franchises'
 import { compactClock, gamesSummary, isIdle, matchup, shortName, teamTotal, type PickGroup, type ScoreLine } from '../lib/night'
 import { WINDOW_DAYS } from '../lib/sync'
 import { DuelStrip } from './DuelStrip'
@@ -35,9 +37,9 @@ function status(game: PickGroup['game'], idle: boolean, over: boolean): { text: 
 
 const Logo = ({ team }: { team?: PickGroup['team'] }) =>
   team?.logo ? (
-    <img className="night-logo" src={team.logo} alt={team.abbr} width={16} height={16} />
+    <img className="night-logo" src={team.logo} alt={team.abbr} width={18} height={18} />
   ) : (
-    <span className="night-logo" aria-hidden="true" />
+    <span aria-hidden="true" />
   )
 
 /** L'adversaire et le score du match, à côté du nom du joueur. */
@@ -118,7 +120,20 @@ function Leaders({ leaders, over }: { leaders: ScoreLine[]; over: boolean }) {
   )
 }
 
-const title = (view: NightView) => (view.phase === 'results' ? 'Résultats de la nuit' : view.phase === 'upcoming' ? 'À venir' : 'Direct')
+/** Titre d'une liste de picks, avec un carré à la couleur de sa moitié de terrain. */
+const TeamTitle = ({ name, color }: { name: string; color: string }) => (
+  <h3 className="night-team" style={{ '--franchise': color } as CSSProperties}>
+    <span className="swatch" aria-hidden="true" />
+    {name}
+  </h3>
+)
+
+/** Sous la date : où en est la nuit. */
+function phaseNote({ phase, games, deadline }: NightView): string {
+  if (phase === 'upcoming') return `${plural(games.length, 'match', 'matchs')}, le deck ferme à ${parisTime(deadline.toISOString())}`
+  if (phase === 'results') return `Résultats de la nuit, ${plural(games.length, 'match terminé', 'matchs terminés')}`
+  return `En direct, ${phase === 'before' ? `coup d’envoi à ${parisTime(games.map((g) => g.startUtc).sort()[0])}` : gamesSummary(games)}`
+}
 
 /**
  * L'onglet « Scores » d'un jour de deck choisi sur la frise. Les soirs de confrontation, les picks de l'équipe puis ceux
@@ -134,6 +149,10 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
   const [open, setOpen] = useState<string>()
 
   const live = view?.phase === 'before' || view?.phase === 'live'
+  const played = view && view.games.length > 0 && view.phase !== 'upcoming' ? view : undefined
+  // Sans confrontation, seuls les meilleurs scores sont affichés.
+  const versus = !!played?.rival && (inTeam || played.groups.length > 0)
+  const ourName = teamName ?? 'Mon équipe'
   const waiting = live && inTeam && !!view.rival && (view.groups.length === 0 || view.missing.length > 0)
 
   // Le relevé des picks peut arriver pendant la nuit (après la fermeture du deck) : on relit l'équipe de temps en temps.
@@ -161,31 +180,20 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
           <p className="night-foot">
             {view.games.length === 0
               ? 'Pas de match NBA ce jour-là.'
-              : `Les scores commencent à la fermeture du deck, à ${parisTime(view.deadline.toISOString())} (heure de Paris).`}
+              : 'Les scores commencent à la fermeture du deck.'}
           </p>
         </div>
       )
     }
 
-    const { groups, missing, opponent, rival, leaders, unread, updatedAt, games } = view
+    const { groups, missing, opponent, rival, leaders, unread, updatedAt } = view
     const over = view.phase === 'results'
-    // Sans confrontation, seuls les meilleurs scores sont affichés.
-    const versus = !!rival && (inTeam || groups.length > 0)
-    const sub = view.phase === 'before' ? `Coup d’envoi à ${parisTime(games.map((g) => g.startUtc).sort()[0])}` : gamesSummary(games)
 
     return (
       <div className="card night">
-        <div className="night-head">
-          <h2 className="night-title">
-            {live && <span className="night-dot" aria-hidden="true" />}
-            {title(view)}
-          </h2>
-          <span className="night-sub">{sub}</span>
-        </div>
-
-        {versus && (
+        {versus && rival && (
           <>
-            <h3 className="night-team">{teamName ?? 'Mon équipe'}</h3>
+            <TeamTitle name={ourName} color={SIXERS_COLOR} />
             {groups.length === 0 ? (
               <p className="night-foot">
                 {live
@@ -208,14 +216,14 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
 
             {opponent ? (
               <>
-                <h3 className="night-team night-team-rival">{opponent.name}</h3>
+                <TeamTitle name={opponent.name} color={franchiseColor(rival.abbr)} />
                 <PickList groups={opponent.groups} open={open} onToggle={setOpen} prefix="adv" over={over} />
                 <Total label={`Total ${opponent.name}`} groups={opponent.groups} />
               </>
             ) : (
               inTeam && (
                 <>
-                  <h3 className="night-team night-team-rival">Équipe adverse ({rival.name})</h3>
+                  <TeamTitle name={`Équipe adverse (${rival.name})`} color={franchiseColor(rival.abbr)} />
                   <p className="night-foot">
                     {live ? 'Ses picks arrivent avec le relevé de la nuit, peu après minuit.' : 'Ses picks ne sont pas disponibles pour ce soir-là.'}
                   </p>
@@ -225,7 +233,7 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
           </>
         )}
 
-        <h3 className={`night-team${versus ? ' night-team-rival' : ''}`}>Meilleurs scores</h3>
+        <h3 className="night-team">Meilleurs scores</h3>
         {leaders.length > 0 ? (
           <Leaders key={view.date} leaders={leaders} over={over} />
         ) : (
@@ -243,7 +251,28 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
 
   return (
     <>
-      <DuelStrip date={date ?? today} today={today} onSelect={setPicked} />
+      <DuelStrip
+        date={date ?? today}
+        today={today}
+        onSelect={setPicked}
+        note={
+          view &&
+          view.games.length > 0 && (
+            <>
+              {live && <span className="night-dot" aria-hidden="true" />}
+              {phaseNote(view)}
+            </>
+          )
+        }
+        score={
+          versus && played && (played.groups.length > 0 || played.opponent)
+            ? {
+                us: { name: ourName, total: played.groups.length > 0 ? teamTotal(played.groups) : undefined },
+                them: { name: played.opponent?.name, total: played.opponent ? teamTotal(played.opponent.groups) : undefined },
+              }
+            : undefined
+        }
+      />
       {card()}
     </>
   )
