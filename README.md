@@ -33,8 +33,10 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   l'appareil : *Confrontations* garde les meilleurs pour ces soirs-là (ils comptent triple dans le calcul), *Classement
   perso* compte tous les soirs pareil. Le calcul (`src/lib/plan.ts`) est une affectation optimale sur la moyenne de la saison,
   moins 1,6 point quand l'équipe a joué la veille : sur 51 soirées de 2026-27, la forme récente, le domicile et
-  l'adversaire n'amélioraient pas la prévision ; ils sont montrés pour information quand on touche un joueur. Les joueurs
-  annoncés absents, ou qui ont joué moins de 5 matchs, ne sont pas dans le plan. Données : une requête ESPN par jour
+  l'adversaire n'amélioraient pas la prévision ; ils sont montrés pour information quand on touche un joueur. Un joueur
+  annoncé absent donne le soir même un petit bonus à ses coéquipiers : 5 % de sa moyenne, au prorata des matchs qu'il a
+  joués (mesuré sur 478 matchs ; un changement de rôle et la régularité n'ont, eux, pas montré d'effet net). Les absents
+  et ceux qui ont joué moins de 5 matchs ne sont pas dans le plan. Données : une requête ESPN par jour
   (31, en cache 6 h) et l'effectif de chaque équipe (en cache 3 h).
 - **Scores** (onglet) : on change de jour avec la même frise que « Disponibles » ; par défaut, la nuit en cours ou la
   dernière terminée. À partir de la fermeture du deck, en bas de page : les **meilleurs scores** TTFL tous joueurs

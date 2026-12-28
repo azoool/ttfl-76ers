@@ -19,6 +19,15 @@ export const PLAN_DAYS = 30
 /** Ce qu'un joueur marque en moins, en moyenne, quand il a aussi joué la veille. */
 export const BACK_TO_BACK = 1.6
 
+/**
+ * Un coéquipier absent laisse des tirs et des minutes : environ 5 % de sa moyenne reviennent à chacun des autres (mesuré sur
+ * 478 matchs de 2026-27, entre 2 et 8 %). S'il manque depuis longtemps, leur moyenne en tient déjà compte : on pondère donc
+ * par la part des matchs qu'il a joués.
+ */
+export const ABSENT_SHARE = 0.05
+/** En dessous de cette moyenne, une absence ne change rien de visible. */
+const ABSENT_MIN_AVG = 12
+
 /** En dessous, une moyenne de saison ne veut pas encore dire grand-chose : le plan ne s'y fie pas. */
 export const MIN_GAMES = 5
 
@@ -47,8 +56,16 @@ export interface Option {
   opponent: Opponent
   /** son équipe a joué la veille */
   backToBack: boolean
-  /** moyenne de la saison, moins l'effet d'un match la veille */
+  /** coéquipiers annoncés absents ce soir et points attendus en plus ; connus pour le premier jour du plan seulement */
+  absent?: Absence
+  /** moyenne de la saison, corrigée d'un match la veille et des coéquipiers absents */
   expected: number
+}
+
+export interface Absence {
+  /** du plus important au moins important */
+  names: string[]
+  bonus: number
 }
 
 export interface PlanDay {
@@ -87,6 +104,26 @@ export function planPlayers(candidates: Candidate[], stats: StatsIndex): PlanPla
   return out.sort((a, b) => b.stat.avg - a.stat.avg || a.candidate.name.localeCompare(b.candidate.name, 'fr'))
 }
 
+/** Effet des absents de chaque équipe (par identifiant ESPN) sur leurs coéquipiers. */
+export function teamAbsences(candidates: Candidate[], stats: StatsIndex): Map<string, Absence> {
+  const teams = new Map<string, { candidate: Candidate; stat: SeasonStat }[]>()
+  for (const candidate of candidates) {
+    const stat = stats.find(candidate.id, candidate.name)
+    if (!stat || !candidate.teamId) continue
+    teams.set(candidate.teamId, [...(teams.get(candidate.teamId) ?? []), { candidate, stat }])
+  }
+  const out = new Map<string, Absence>()
+  for (const [id, roster] of teams) {
+    const games = Math.max(...roster.map((r) => r.stat.gp))
+    const missing = roster
+      .filter((r) => isOut(r.candidate) && r.stat.gp >= MIN_GAMES && r.stat.avg >= ABSENT_MIN_AVG)
+      .map((r) => ({ name: r.candidate.name, bonus: (ABSENT_SHARE * r.stat.avg * r.stat.gp) / games }))
+      .sort((a, b) => b.bonus - a.bonus)
+    if (missing.length > 0) out.set(id, { names: missing.map((m) => m.name), bonus: missing.reduce((sum, m) => sum + m.bonus, 0) })
+  }
+  return out
+}
+
 /** Picks de chaque membre rangés par joueur : `lockInfo` n'a plus que les siens à parcourir. */
 function lockReader(members: Member[]) {
   const byMember = members.map((m) => {
@@ -118,6 +155,7 @@ export interface Planner {
 export function createPlanner({ from, schedule, candidates, stats, members }: PlanInput): Planner {
   const players = planPlayers(candidates, stats)
   const locks = lockReader(members)
+  const absences = teamAbsences(candidates, stats)
   const opponents = new Map(schedule.map((d) => [d.date, opponentsByTeam(d.games)]))
 
   const playing = (date: string): Option[] => {
@@ -128,7 +166,10 @@ export function createPlanner({ from, schedule, candidates, stats, members }: Pl
       const opponent = tonight?.get(team)
       if (!opponent) return []
       const backToBack = before?.has(team) ?? false
-      return [{ player, opponent, backToBack, expected: player.stat.avg - (backToBack ? BACK_TO_BACK : 0) }]
+      // Personne ne sait qui manquera dans une semaine : l'effet ne vaut que pour ce soir.
+      const absent = date === from ? absences.get(team) : undefined
+      const expected = player.stat.avg - (backToBack ? BACK_TO_BACK : 0) + (absent?.bonus ?? 0)
+      return [{ player, opponent, backToBack, ...(absent ? { absent } : {}), expected }]
     })
   }
   const options = (date: string) => playing(date).filter((o) => locks(o.player.candidate.name, date).every((l) => l.state === 'free'))

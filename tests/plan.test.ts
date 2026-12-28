@@ -108,6 +108,17 @@ describe('plan', () => {
     expect(o).toMatchObject({ backToBack: true, expected: 48.4 })
   })
 
+  it('un coéquipier absent rapporte un bonus le soir même, au prorata de ses matchs joués', () => {
+    const candidates = [candidate(players[0], 'Out'), candidate(players[1]), candidate(players[2])]
+    const half: typeof players = [['Star Un', OKC, 50, 15], players[1], players[2]]
+    const p = planner({ schedule: two, candidates, stats: stats(half) })
+    const [bon, moyen] = p.options(FROM)
+    expect(bon.absent).toEqual({ names: ['Star Un'], bonus: 1.25 })
+    expect(bon.expected).toBe(41.25)
+    expect(moyen.absent).toBeUndefined()
+    expect(p.options(addDays(FROM, 2))[0]).toMatchObject({ expected: 40 })
+  })
+
   it('un pick déjà connu remplace la proposition du jour', () => {
     const [first, , third] = planner({ schedule: two, members: [member([{ date: FROM, player: 'Star Un' }])] }).plan('duels')
     expect(first).toMatchObject({ picked: 'Star Un' })

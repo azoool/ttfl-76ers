@@ -1254,6 +1254,10 @@ div.leader-row {
   min-height: 0;
   cursor: inherit;
 }
+.badge.plus {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
 .badge.kept {
   background: var(--duel);
   color: #fff;

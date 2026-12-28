@@ -45,6 +45,12 @@ const shortDay = (date: string) => `${weekdayShort(date)}. ${Number(date.slice(8
 /** « A, B et C » */
 const enumerate = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list[list.length - 1]}` : (list[0] ?? ''))
 
+/** Bonus trop petit pour être montré : il s'arrondirait à presque rien. */
+const VISIBLE_BONUS = 1
+
+/** « Sans A et B » : les deux absents qui comptent le plus. */
+const without = (names: string[]) => `Sans ${enumerate(names.length > 2 ? [...names.slice(0, 2), plural(names.length - 2, 'autre', 'autres')] : names)}`
+
 interface Props {
   /** jour affiché */
   date: string
@@ -219,6 +225,7 @@ function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[];
       </span>
       <p>
         {day.duel && 'C’est un soir de confrontation. '}
+        {best.absent && best.absent.bonus >= VISIBLE_BONUS && `${without(best.absent.names)}, il devrait marquer environ ${avgFormat.format(best.absent.bonus)} de plus. `}
         {saved.length > 0
           ? `${saved.length > 1 ? 'Mieux classés, mais gardés' : 'Mieux classé, mais gardé'} pour un autre soir\u00a0: ${enumerate(named)}.`
           : 'Aucun joueur mieux classé n’est gardé pour un autre soir.'}
@@ -264,6 +271,9 @@ function OptionRow({ rank, option, keptFor }: { rank: number; option: Option; ke
             <span>à {matchupTime(opponent)}</span>
             {keptFor && <span className="badge kept">Gardé {shortDay(keptFor)}</span>}
             {option.backToBack && <span className="badge muted">Match la veille</span>}
+            {option.absent && option.absent.bonus >= VISIBLE_BONUS && (
+              <span className="badge plus">Équipe diminuée +{avgFormat.format(option.absent.bonus)}</span>
+            )}
             {injury && <span className={`badge ${injury.cls}`}>{injury.label}</span>}
           </span>
         </span>
@@ -325,6 +335,11 @@ function OptionDetail({ option }: { option: Option }) {
         </dl>
       )}
       {option.backToBack && <p>Son équipe joue aussi la veille&nbsp;: compte environ {avgFormat.format(BACK_TO_BACK)} point de moins.</p>}
+      {option.absent && option.absent.bonus >= VISIBLE_BONUS && (
+        <p>
+          {without(option.absent.names)}&nbsp;: compte environ {avgFormat.format(option.absent.bonus)} de plus.
+        </p>
+      )}
       {candidate.injury && <p>Sa présence n’est pas sûre&nbsp;: vérifie avant la fermeture du deck.</p>}
       <p className="muted">Pour information seulement&nbsp;: la moyenne de la saison prédit mieux le score que ces chiffres.</p>
     </div>
