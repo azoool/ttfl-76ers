@@ -113,10 +113,17 @@ describe('plan', () => {
     const half: typeof players = [['Star Un', OKC, 50, 15], players[1], players[2]]
     const p = planner({ schedule: two, candidates, stats: stats(half) })
     const [bon, moyen] = p.options(FROM)
-    expect(bon.absent).toEqual({ names: ['Star Un'], bonus: 1.25 })
+    expect(bon.absent).toEqual({ names: ['Star Un'], mainId: 'Star Un', bonus: 1.25 })
     expect(bon.expected).toBe(41.25)
     expect(moyen.absent).toBeUndefined()
     expect(p.options(addDays(FROM, 2))[0]).toMatchObject({ expected: 40 })
+  })
+
+  it('la forme récente change le classement du premier soir, pas des suivants', () => {
+    const p = planner({ schedule: schedule({ 0: [[OKC, SA]], 2: [[SA, OKC]] }), form: new Map([['Bon Deux', 6], ['Star Un', -5]]) })
+    expect(p.options(FROM).map((o) => [o.player.candidate.name, o.expected])).toEqual([['Bon Deux', 46], ['Star Un', 45], ['Moyen Trois', 30]])
+    expect(p.options(addDays(FROM, 2))[0]).toMatchObject({ expected: 50 })
+    expect(p.options(addDays(FROM, 2))[0].form).toBeUndefined()
   })
 
   it('un pick déjà connu remplace la proposition du jour', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formAverage, formPeriodText, nextFormMode, parseGameLog, type RawGameLog } from '../src/lib/form'
+import { averageMinutes, formAverage, formPeriodText, formShift, gamesWithout, nextFormMode, parseGameLog, type RawGameLog } from '../src/lib/form'
 
 const names = [
   'minutes',
@@ -34,7 +34,7 @@ describe('parseGameLog', () => {
 
   it('calcule le score TTFL d’un match', () => {
     const lines = parseGameLog(raw([{ id: 'a', date: '2026-11-20T01:00Z', stats: game }]))
-    expect(lines).toEqual([{ date: '2026-11-20T01:00Z', ttfl: 20 }])
+    expect(lines).toMatchObject([{ date: '2026-11-20T01:00Z', ttfl: 20, min: expect.any(Number), eventId: expect.any(String) }])
   })
 
   it('retient l’adversaire quand ESPN le donne', () => {
@@ -81,7 +81,7 @@ describe('formAverage', () => {
   })
 
   it('arrondit au centième et ne renvoie rien sans match', () => {
-    expect(formAverage([{ date: 'a', ttfl: 10 }, { date: 'b', ttfl: 10 }, { date: 'c', ttfl: 11 }], 3)?.avg).toBe(10.33)
+    expect(formAverage([{ ttfl: 10 }, { ttfl: 10 }, { ttfl: 11 }], 3)?.avg).toBe(10.33)
     expect(formAverage([], 5)).toBeUndefined()
   })
 })
@@ -99,5 +99,31 @@ describe('nextFormMode', () => {
     expect(nextFormMode('season')).toBe('last10')
     expect(nextFormMode('last10')).toBe('last5')
     expect(nextFormMode('last5')).toBe('season')
+  })
+})
+
+describe('formShift', () => {
+  const lines = (scores: number[], min = 30) => scores.map((ttfl, i) => ({ date: String(100 - i), ttfl, min, eventId: `e${i}` }))
+
+  it('récompense une bonne série récente, sans la prolonger en entier', () => {
+    const shift = formShift(lines([40, 40, 40, 40, 40, ...Array(15).fill(20)]))
+    expect(shift).toBeGreaterThan(1)
+    expect(shift).toBeLessThan(5)
+  })
+
+  it('retire des points après une mauvaise série, rien si tout est stable', () => {
+    expect(formShift(lines([10, 10, 10, ...Array(15).fill(30)]))).toBeLessThan(-0.5)
+    expect(formShift(lines(Array(12).fill(25)))).toBeCloseTo(0)
+  })
+
+  it('ignore un joueur qui a trop peu joué', () => {
+    expect(formShift(lines([60, 10, 10, 10]))).toBe(0)
+  })
+
+  it('minutes récentes et matchs joués sans un coéquipier', () => {
+    const own = lines([40, 30, 20, 10])
+    expect(averageMinutes(own, 2)).toBe(30)
+    expect(averageMinutes([])).toBeUndefined()
+    expect(gamesWithout(own, own.slice(2)).map((l) => l.ttfl)).toEqual([40, 30])
   })
 })

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Member } from '../lib/availability'
 import { addDays } from '../lib/dates'
 import { tileTag, weekdayShort } from '../lib/duels'
-import { fetchPlanData, fetchPlayedGames, type PlanData } from '../lib/espn'
-import { formAverage, type GameLine } from '../lib/form'
+import { fetchFormShifts, fetchPlanData, fetchPlayedGames, type PlanData } from '../lib/espn'
+import { averageMinutes, formAverage, gamesWithout, type GameLine } from '../lib/form'
 import { avgFormat, plural } from '../lib/format'
 import { matchupLabel, matchupSymbol, matchupTime, matchupWhen } from '../lib/matchups'
 import {
@@ -27,6 +27,8 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 
 const SHORT_LIST = 5
 const LONG_LIST = 10
+/** Joueurs libres ce soir dont on lit les derniers matchs : bien plus que ce que le plan peut proposer. */
+const FORM_PLAYERS = 40
 /** Jours du plan montrés d'emblée : deux semaines. */
 const SHORT_PLAN = 14
 
@@ -47,6 +49,15 @@ const enumerate = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).jo
 
 /** Bonus trop petit pour être montré : il s'arrondirait à presque rien. */
 const VISIBLE_BONUS = 1
+
+const signedFormat = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' })
+
+/** Joueurs moins bien classés que la liste mais portés ce soir par leur forme ou par les absences dans leur équipe. */
+const RISING = 3
+const RISING_BONUS = 2
+/** En dessous de ce score attendu, même en forme, ce n'est pas une piste sérieuse. */
+const RISING_FLOOR = 20
+const boost = (o: Option) => (o.form ?? 0) + (o.absent?.bonus ?? 0)
 
 /** « Sans A et B » : les deux absents qui comptent le plus. */
 const without = (names: string[]) => `Sans ${enumerate(names.length > 2 ? [...names.slice(0, 2), plural(names.length - 2, 'autre', 'autres')] : names)}`
@@ -84,13 +95,40 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
     }
   }, [today, reload])
 
-  const planner = useMemo(
+  const season = useMemo(
     () => (load.status === 'ok' && stats ? createPlanner({ from: today, ...load.data, stats, members }) : undefined),
     [load, today, stats, members],
   )
+  // Les derniers matchs ne sont lus que pour les joueurs libres ce soir les mieux classés.
+  const formIds = useMemo(
+    () => season && season.options(today).slice(0, FORM_PLAYERS).flatMap((o) => o.player.candidate.id ?? []).sort().join(),
+    [season, today],
+  )
+  const [form, setForm] = useState<{ ids: string; shifts: Map<string, number> }>()
+  useEffect(() => {
+    if (formIds === undefined) return
+    let cancelled = false
+    void fetchFormShifts(formIds ? formIds.split(',') : []).then((shifts) => !cancelled && setForm({ ids: formIds, shifts }))
+    return () => {
+      cancelled = true
+    }
+  }, [formIds])
+  // Un premier classement sans la forme changerait sous les yeux : on attend. Ensuite, l'ancien reste affiché pendant la mise à jour.
+  const planner = useMemo(
+    () => (load.status === 'ok' && stats && form ? createPlanner({ from: today, ...load.data, stats, members, form: form.shifts }) : undefined),
+    [load, today, stats, members, form],
+  )
+  const formMissing = !!form && form.ids !== '' && form.shifts.size === 0
   const plan = useMemo(() => planner?.plan(goal) ?? [], [planner, goal])
   const options = useMemo(() => planner?.options(date) ?? [], [planner, date])
   const blocked = useMemo(() => planner?.blocked(date) ?? [], [planner, date])
+
+  const shown = longList ? LONG_LIST : SHORT_LIST
+  const rising = options
+    .map((option, i) => ({ option, rank: i + 1 }))
+    .slice(shown)
+    .filter(({ option }) => (option.form ?? 0) >= VISIBLE_BONUS && boost(option) >= RISING_BONUS && option.expected >= RISING_FLOOR)
+    .slice(0, RISING)
 
   if (date < today || date >= addDays(today, PLAN_DAYS)) return null
 
@@ -114,7 +152,7 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
         </button>
       </div>
 
-      {(load.status === 'loading' || (load.status === 'ok' && !stats)) && (
+      {(load.status === 'loading' || (load.status === 'ok' && !planner)) && (
         <p className="muted advice-wait" role="status">
           Calcul du plan sur {PLAN_DAYS} jours…
         </p>
@@ -137,10 +175,11 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
             <>
               <h3>
                 {mine ? 'Tes joueurs libres' : solo ? `Joueurs libres pour ${members[0].name}` : `Joueurs libres pour les ${members.length} membres comptés`}, par
-                moyenne de la saison
+                score attendu
               </h3>
+              {date === today && formMissing && <p className="muted small">Derniers matchs indisponibles&nbsp;: la forme récente n’est pas comptée.</p>}
               <ol className="plain advice-list">
-                {options.slice(0, longList ? LONG_LIST : SHORT_LIST).map((o, i) => (
+                {options.slice(0, shown).map((o, i) => (
                   <OptionRow key={o.player.key} rank={i + 1} option={o} keptFor={goal === 'duels' ? keptFor(plan, o, date) : undefined} />
                 ))}
               </ol>
@@ -149,9 +188,19 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
                   {longList ? 'Voir moins' : `Voir ${Math.min(LONG_LIST, options.length) - SHORT_LIST} de plus`}
                 </button>
               )}
+              {rising.length > 0 && (
+                <>
+                  <h3>En forme ce soir, plus bas dans le classement</h3>
+                  <ol className="plain advice-list">
+                    {rising.map(({ option, rank }) => (
+                      <OptionRow key={option.player.key} rank={rank} option={option} keptFor={goal === 'duels' ? keptFor(plan, option, date) : undefined} />
+                    ))}
+                  </ol>
+                </>
+              )}
             </>
           )}
-          {view === 'day' && solo && <BlockedLine blocked={blocked} floor={options[SHORT_LIST - 1]?.player.stat.avg ?? 0} mine={mine} />}
+          {view === 'day' && solo && <BlockedLine blocked={blocked} floor={options[SHORT_LIST - 1]?.expected ?? 0} mine={mine} />}
 
           {view === 'plan' && (
             <>
@@ -202,7 +251,7 @@ function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[];
   if (!best) return <p className="muted advice-wait">{options.length === 0 ? 'Aucun joueur à conseiller ce jour-là.' : 'Le plan ne propose personne ce jour-là.'}</p>
 
   const saved = options
-    .filter((o) => o.player.stat.avg > best.player.stat.avg)
+    .filter((o) => o.expected > best.expected)
     .flatMap((o) => {
       const later = plannedLater(plan, o.player.key, day.date)
       return later ? [`${o.player.candidate.name} (${shortDay(later.date)})`] : []
@@ -216,8 +265,8 @@ function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[];
       <span className="best-label">Le pick conseillé</span>
       <strong className="best-name">{candidate.name}</strong>
       <strong className="best-avg">
-        {avgFormat.format(stat.avg)}
-        <span className="sr-only"> de moyenne TTFL</span>
+        {avgFormat.format(best.expected)}
+        <span className="sr-only"> points TTFL attendus</span>
       </strong>
       <span className="best-match" title={matchupLabel(best.opponent)}>
         {candidate.team} {matchupSymbol(best.opponent)} {best.opponent.team.abbr} à {matchupTime(best.opponent)}
@@ -225,7 +274,9 @@ function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[];
       </span>
       <p>
         {day.duel && 'C’est un soir de confrontation. '}
-        {best.absent && best.absent.bonus >= VISIBLE_BONUS && `${without(best.absent.names)}, il devrait marquer environ ${avgFormat.format(best.absent.bonus)} de plus. `}
+        {`Moyenne de la saison\u00a0: ${avgFormat.format(stat.avg)}. `}
+        {best.form !== undefined && Math.abs(best.form) >= VISIBLE_BONUS && `Forme récente\u00a0: ${signedFormat.format(best.form)}. `}
+        {best.absent && best.absent.bonus >= VISIBLE_BONUS && `${without(best.absent.names)}\u00a0: ${signedFormat.format(best.absent.bonus)}. `}
         {saved.length > 0
           ? `${saved.length > 1 ? 'Mieux classés, mais gardés' : 'Mieux classé, mais gardé'} pour un autre soir\u00a0: ${enumerate(named)}.`
           : 'Aucun joueur mieux classé n’est gardé pour un autre soir.'}
@@ -271,15 +322,20 @@ function OptionRow({ rank, option, keptFor }: { rank: number; option: Option; ke
             <span>à {matchupTime(opponent)}</span>
             {keptFor && <span className="badge kept">Gardé {shortDay(keptFor)}</span>}
             {option.backToBack && <span className="badge muted">Match la veille</span>}
+            {option.form !== undefined && Math.abs(option.form) >= VISIBLE_BONUS && (
+              <span className={`badge ${option.form > 0 ? 'plus' : 'muted'}`}>
+                {option.form > 0 ? 'En forme' : 'En baisse'} {signedFormat.format(option.form)}
+              </span>
+            )}
             {option.absent && option.absent.bonus >= VISIBLE_BONUS && (
-              <span className="badge plus">Équipe diminuée +{avgFormat.format(option.absent.bonus)}</span>
+              <span className="badge plus">Équipe diminuée {signedFormat.format(option.absent.bonus)}</span>
             )}
             {injury && <span className={`badge ${injury.cls}`}>{injury.label}</span>}
           </span>
         </span>
         <span className="avg">
-          <strong>{avgFormat.format(stat.avg)}</strong>
-          <small>{plural(stat.gp, 'match', 'matchs')}</small>
+          <strong>{avgFormat.format(option.expected)}</strong>
+          <small>moy. {avgFormat.format(stat.avg)}</small>
         </span>
         <Icon name="bas" />
       </button>
@@ -290,8 +346,10 @@ function OptionRow({ rank, option, keptFor }: { rank: number; option: Option; ke
 
 function OptionDetail({ option }: { option: Option }) {
   const [games, setGames] = useState<GameLine[] | 'loading' | 'error'>('loading')
-  const { candidate } = option.player
+  const [mate, setMate] = useState<GameLine[]>()
+  const { candidate, stat } = option.player
   const { id } = candidate
+  const mateId = option.absent?.mainId
   useEffect(() => {
     if (!id) return setGames('error')
     let cancelled = false
@@ -303,6 +361,26 @@ function OptionDetail({ option }: { option: Option }) {
       cancelled = true
     }
   }, [id])
+  useEffect(() => {
+    if (!mateId) return
+    let cancelled = false
+    fetchPlayedGames(mateId).then(
+      (g) => !cancelled && setMate(g),
+      () => undefined, // la ligne « Sans … » n'est simplement pas montrée
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [mateId])
+
+  const recent = Array.isArray(games) ? averageMinutes(games, 5) : undefined
+  const usual = Array.isArray(games) ? averageMinutes(games) : undefined
+  const alone = Array.isArray(games) && mate && mate.length > 0 ? formAverage(gamesWithout(games, mate), games.length) : undefined
+  const parts = [
+    option.form !== undefined && `forme récente ${signedFormat.format(option.form)}`,
+    option.absent && `${without(option.absent.names).replace('Sans', 'sans')} ${signedFormat.format(option.absent.bonus)}`,
+    option.backToBack && `match la veille ${signedFormat.format(-BACK_TO_BACK)}`,
+  ].filter(Boolean)
 
   const figure = (label: string, lines: GameLine[], n = lines.length) => {
     const f = formAverage(lines, n)
@@ -334,14 +412,22 @@ function OptionDetail({ option }: { option: Option }) {
           )}
         </dl>
       )}
-      {option.backToBack && <p>Son équipe joue aussi la veille&nbsp;: compte environ {avgFormat.format(BACK_TO_BACK)} point de moins.</p>}
-      {option.absent && option.absent.bonus >= VISIBLE_BONUS && (
+      <p>
+        Score attendu {avgFormat.format(option.expected)}&nbsp;: moyenne de la saison {avgFormat.format(stat.avg)}
+        {parts.map((p) => `, ${p}`).join('')}.
+      </p>
+      {recent !== undefined && usual !== undefined && (
         <p>
-          {without(option.absent.names)}&nbsp;: compte environ {avgFormat.format(option.absent.bonus)} de plus.
+          Temps de jeu&nbsp;: {Math.round(recent)} min sur les 5 derniers matchs, {Math.round(usual)} min sur la saison.
+        </p>
+      )}
+      {option.absent && alone && (
+        <p>
+          Sans {option.absent.names[0]} cette saison&nbsp;: {avgFormat.format(alone.avg)} de moyenne en {plural(alone.games, 'match', 'matchs')}.
         </p>
       )}
       {candidate.injury && <p>Sa présence n’est pas sûre&nbsp;: vérifie avant la fermeture du deck.</p>}
-      <p className="muted">Pour information seulement&nbsp;: la moyenne de la saison prédit mieux le score que ces chiffres.</p>
+      <p className="muted">La forme compte avec prudence&nbsp;: une bonne série se prolonge rarement en entier au match suivant.</p>
     </div>
   )
 }
@@ -400,7 +486,7 @@ function PlanRow({ day, onSelect }: { day: PlanDay; onSelect: () => void }) {
               : o && `${o.player.candidate.team} ${matchupSymbol(o.opponent)} ${o.opponent.team.abbr}${o.backToBack ? ', match la veille' : ''}`}
           </small>
         </span>
-        {o && <strong className="plan-avg">{avgFormat.format(o.player.stat.avg)}</strong>}
+        {o && <strong className="plan-avg">{avgFormat.format(o.expected)}</strong>}
       </button>
     </li>
   )
