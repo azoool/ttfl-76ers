@@ -1,7 +1,7 @@
 import type { Candidate } from './availability'
 import { addDays } from './dates'
 import { parseSchedule, SIXERS_ID, type Duel, type RawSchedule } from './duels'
-import { parseGameLog, type GameLine, type RawGameLog } from './form'
+import { formShift, parseGameLog, type GameLine, type RawGameLog } from './form'
 import { FRANCHISE_COLORS } from './franchises'
 import { createDeduper, createLimiter } from './limit'
 import { parseBoxScore, type PlayerLine, type RawBoxScore } from './night'
@@ -204,11 +204,28 @@ const gameLogOnce = createDeduper<GameLine[]>()
  */
 export function fetchPlayedGames(athleteId: string): Promise<GameLine[]> {
   return gameLogOnce(athleteId, () =>
-    cached(`gamelog2.${athleteId}`, 2 * 3_600_000, async () => {
+    cached(`gamelog3.${athleteId}`, 2 * 3_600_000, async () => {
       const url = `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${encodeURIComponent(athleteId)}/gamelog?region=us&lang=en&contentorigin=espn`
       return parseGameLog(await gameLogQueue(() => getJson<RawGameLog>(url)))
     }),
   )
+}
+
+/**
+ * Correction de forme de chaque joueur (`formShift`), par identifiant ESPN. Un joueur dont les matchs ne se chargent pas est
+ * absent du résultat : il garde sa moyenne de saison.
+ */
+export async function fetchFormShifts(athleteIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  await Promise.all(
+    athleteIds.map((id) =>
+      fetchPlayedGames(id).then(
+        (lines) => void out.set(id, formShift(lines)),
+        () => undefined,
+      ),
+    ),
+  )
+  return out
 }
 
 /** Les jours de confrontation, tirés du calendrier des 76ers (reports et ajouts d'ESPN repris sous 3 h). */

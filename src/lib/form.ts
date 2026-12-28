@@ -5,6 +5,10 @@ export interface GameLine {
   /** date du match (ISO) */
   date: string
   ttfl: number
+  /** minutes jouées */
+  min: number
+  /** identifiant ESPN du match */
+  eventId: string
   /** identifiant ESPN de l'adversaire */
   opponentId?: string
 }
@@ -71,7 +75,7 @@ export function parseGameLog(raw: RawGameLog): GameLine[] {
           malus: malusFromBox({ tov: n('turnovers'), fgm: fg[0], fga: fg[1], fg3m: fg3[0], fg3a: fg3[1], ftm: ft[0], fta: ft[1] }),
         })
         const event = raw.events?.[ev.eventId]
-        lines.push({ date: event?.gameDate ?? '', ttfl, ...(event?.opponent?.id ? { opponentId: String(event.opponent.id) } : {}) })
+        lines.push({ date: event?.gameDate ?? '', ttfl, min: n('minutes'), eventId: String(ev.eventId), ...(event?.opponent?.id ? { opponentId: String(event.opponent.id) } : {}) })
       }
     }
   }
@@ -80,11 +84,48 @@ export function parseGameLog(raw: RawGameLog): GameLine[] {
 }
 
 /** Moyenne TTFL sur les `n` derniers matchs joués (moins s'il n'y en a pas autant), arrondie au centième. */
-export function formAverage(lines: GameLine[], n: number): { avg: number; games: number } | undefined {
+export function formAverage(lines: Pick<GameLine, 'ttfl'>[], n: number): { avg: number; games: number } | undefined {
   const last = lines.slice(0, n)
   if (last.length === 0) return undefined
   const total = last.reduce((sum, l) => sum + l.ttfl, 0)
   return { avg: Math.round((total / last.length) * 100) / 100, games: last.length }
+}
+
+/** Un match compte moitié moins tous les 12 matchs : une série récente pèse, un seul gros score presque pas. */
+const FORM_HALF_LIFE = 12
+/** Part de l'écart entre la forme et la moyenne de la saison qui se retrouve, en moyenne, au match suivant. */
+export const FORM_SHARE = 0.6
+/** En dessous, l'écart entre la forme et la moyenne ne veut encore rien dire. */
+const FORM_MIN_GAMES = 5
+
+/**
+ * Points à ajouter à la moyenne de la saison pour tenir compte de la forme récente (négatif si le joueur baisse).
+ * Mesuré sur 478 matchs de 2026-27 : un joueur dont les 5 derniers matchs dépassent sa moyenne de 10 points ou plus n'en
+ * garde qu'environ 3 au suivant. D'où une correction prudente, pas la moyenne des derniers matchs.
+ */
+export function formShift(lines: GameLine[]): number {
+  if (lines.length < FORM_MIN_GAMES) return 0
+  let total = 0
+  let weights = 0
+  lines.forEach((l, i) => {
+    const w = 0.5 ** (i / FORM_HALF_LIFE)
+    total += w * l.ttfl
+    weights += w
+  })
+  const mean = lines.reduce((sum, l) => sum + l.ttfl, 0) / lines.length
+  return FORM_SHARE * (total / weights - mean)
+}
+
+/** Minutes jouées par match sur les `n` derniers matchs. */
+export function averageMinutes(lines: GameLine[], n = lines.length): number | undefined {
+  const last = lines.slice(0, n)
+  return last.length > 0 ? last.reduce((sum, l) => sum + l.min, 0) / last.length : undefined
+}
+
+/** Matchs joués sans ce coéquipier, d'après les matchs que lui a joués. */
+export function gamesWithout(lines: GameLine[], teammate: GameLine[]): GameLine[] {
+  const played = new Set(teammate.map((l) => l.eventId))
+  return lines.filter((l) => !played.has(l.eventId))
 }
 
 /** Ce que montre la moyenne d'un joueur : la saison, ses 10 derniers matchs ou ses 5 derniers. */

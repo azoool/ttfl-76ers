@@ -10,8 +10,9 @@ import { playerKey } from './ttfl'
 /**
  * Le plan de picks : un joueur par soir, sur autant de jours que dure le verrou. Chaque joueur n'y sert donc qu'une fois.
  *
- * Mesuré sur 51 soirées de la saison 2026-27 : la moyenne de la saison suffit pour prévoir un score (la forme récente, le
- * domicile et l'adversaire n'apportent rien), sauf quand le joueur a joué la veille. Garder les meilleurs pour les
+ * Mesuré sur 51 soirées de la saison 2026-27 : la moyenne de la saison est la meilleure base pour prévoir un score ; le
+ * domicile et l'adversaire n'apportent rien. On la corrige un peu d'un match la veille et, pour ce soir, de la forme récente
+ * (`formShift`) et des coéquipiers absents. Garder les meilleurs pour les
  * confrontations donne environ 40 points par pick ces soirs-là au lieu de 35, et 30 au lieu de 35 les autres soirs.
  */
 export const PLAN_DAYS = 30
@@ -58,13 +59,17 @@ export interface Option {
   backToBack: boolean
   /** coéquipiers annoncés absents ce soir et points attendus en plus ; connus pour le premier jour du plan seulement */
   absent?: Absence
-  /** moyenne de la saison, corrigée d'un match la veille et des coéquipiers absents */
+  /** points en plus ou en moins pour la forme récente ; connus pour le premier jour du plan seulement */
+  form?: number
+  /** moyenne de la saison, corrigée d'un match la veille, de la forme et des coéquipiers absents */
   expected: number
 }
 
 export interface Absence {
   /** du plus important au moins important */
   names: string[]
+  /** identifiant ESPN du plus important */
+  mainId?: string
   bonus: number
 }
 
@@ -86,6 +91,8 @@ export interface PlanInput {
   stats: StatsIndex
   /** membres pour qui le joueur doit être libre */
   members: Member[]
+  /** correction de forme par identifiant ESPN, voir `formShift` */
+  form?: Map<string, number>
 }
 
 const isOut = (c: Candidate) => c.injury?.status.toLowerCase() === 'out'
@@ -117,9 +124,9 @@ export function teamAbsences(candidates: Candidate[], stats: StatsIndex): Map<st
     const games = Math.max(...roster.map((r) => r.stat.gp))
     const missing = roster
       .filter((r) => isOut(r.candidate) && r.stat.gp >= MIN_GAMES && r.stat.avg >= ABSENT_MIN_AVG)
-      .map((r) => ({ name: r.candidate.name, bonus: (ABSENT_SHARE * r.stat.avg * r.stat.gp) / games }))
+      .map((r) => ({ id: r.candidate.id, name: r.candidate.name, bonus: (ABSENT_SHARE * r.stat.avg * r.stat.gp) / games }))
       .sort((a, b) => b.bonus - a.bonus)
-    if (missing.length > 0) out.set(id, { names: missing.map((m) => m.name), bonus: missing.reduce((sum, m) => sum + m.bonus, 0) })
+    if (missing.length > 0) out.set(id, { names: missing.map((m) => m.name), mainId: missing[0].id, bonus: missing.reduce((sum, m) => sum + m.bonus, 0) })
   }
   return out
 }
@@ -144,7 +151,7 @@ function lockReader(members: Member[]) {
 }
 
 export interface Planner {
-  /** joueurs libres qui jouent ce jour-là, du meilleur au moins bon */
+  /** joueurs libres qui jouent ce jour-là, du plus grand score attendu au plus petit */
   options(date: string): Option[]
   /** joueurs qui jouent ce jour-là mais sont bloqués, du meilleur au moins bon */
   blocked(date: string): { player: PlanPlayer; daysLeft?: number }[]
@@ -152,7 +159,7 @@ export interface Planner {
   plan(goal: Goal): PlanDay[]
 }
 
-export function createPlanner({ from, schedule, candidates, stats, members }: PlanInput): Planner {
+export function createPlanner({ from, schedule, candidates, stats, members, form }: PlanInput): Planner {
   const players = planPlayers(candidates, stats)
   const locks = lockReader(members)
   const absences = teamAbsences(candidates, stats)
@@ -161,16 +168,18 @@ export function createPlanner({ from, schedule, candidates, stats, members }: Pl
   const playing = (date: string): Option[] => {
     const tonight = opponents.get(date)
     const before = opponents.get(addDays(date, -1))
-    return players.flatMap((player) => {
+    const found = players.flatMap((player): Option[] => {
       const team = player.candidate.teamId ?? ''
       const opponent = tonight?.get(team)
       if (!opponent) return []
       const backToBack = before?.has(team) ?? false
-      // Personne ne sait qui manquera dans une semaine : l'effet ne vaut que pour ce soir.
+      // Personne ne sait qui manquera ni qui sera en forme dans une semaine : ces effets ne valent que pour ce soir.
       const absent = date === from ? absences.get(team) : undefined
-      const expected = player.stat.avg - (backToBack ? BACK_TO_BACK : 0) + (absent?.bonus ?? 0)
-      return [{ player, opponent, backToBack, ...(absent ? { absent } : {}), expected }]
+      const shift = date === from && player.stat.gp >= MIN_GAMES ? form?.get(player.candidate.id ?? '') : undefined
+      const expected = player.stat.avg - (backToBack ? BACK_TO_BACK : 0) + (absent?.bonus ?? 0) + (shift ?? 0)
+      return [{ player, opponent, backToBack, ...(absent ? { absent } : {}), ...(shift !== undefined ? { form: shift } : {}), expected }]
     })
+    return found.sort((a, b) => b.expected - a.expected)
   }
   const options = (date: string) => playing(date).filter((o) => locks(o.player.candidate.name, date).every((l) => l.state === 'free'))
 

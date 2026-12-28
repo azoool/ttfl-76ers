@@ -1290,6 +1290,9 @@ div.leader-row {
   font-stretch: var(--narrow);
   line-height: 1.2;
 }
+.advice-more + h3 {
+  margin-top: 20px;
+}
 .advice-more {
   width: 100%;
   min-height: 44px;
