@@ -1,0 +1,260 @@
+import { lockInfo, type Candidate, type Member, type PickLite } from './availability'
+import { addDays, daysBetween } from './dates'
+import { SIXERS_ID } from './duels'
+import type { Game } from './espn'
+import { favoriteKey } from './favorites'
+import { opponentsByTeam, type Opponent } from './matchups'
+import type { SeasonStat, StatsIndex } from './seasonStats'
+import { playerKey } from './ttfl'
+
+/**
+ * Le plan de picks : un joueur par soir, sur autant de jours que dure le verrou. Chaque joueur n'y sert donc qu'une fois.
+ *
+ * Mesuré sur 51 soirées de la saison 2026-27 : la moyenne de la saison suffit pour prévoir un score (la forme récente, le
+ * domicile et l'adversaire n'apportent rien), sauf quand le joueur a joué la veille. Garder les meilleurs pour les
+ * confrontations donne environ 40 points par pick ces soirs-là au lieu de 35, et 30 au lieu de 35 les autres soirs.
+ */
+export const PLAN_DAYS = 30
+
+/** Ce qu'un joueur marque en moins, en moyenne, quand il a aussi joué la veille. */
+export const BACK_TO_BACK = 1.6
+
+/** En dessous, une moyenne de saison ne veut pas encore dire grand-chose : le plan ne s'y fie pas. */
+export const MIN_GAMES = 5
+
+/** « duels » : les stars vont aux soirs de confrontation. « perso » : tous les soirs comptent pareil. */
+export type Goal = 'duels' | 'perso'
+
+/** Poids d'un soir de confrontation, les autres soirs comptant pour 1. */
+const DUEL_WEIGHT: Record<Goal, number> = { duels: 3, perso: 1 }
+/** Un pick lointain est moins sûr (blessure, repos) : à valeur égale, le joueur sert plus tôt. */
+const DAILY_DISCOUNT = 0.006
+
+export interface DaySchedule {
+  date: string
+  games: Game[]
+}
+
+export interface PlanPlayer {
+  key: string
+  candidate: Candidate
+  stat: SeasonStat
+}
+
+/** Un joueur un soir donné. */
+export interface Option {
+  player: PlanPlayer
+  opponent: Opponent
+  /** son équipe a joué la veille */
+  backToBack: boolean
+  /** moyenne de la saison, moins l'effet d'un match la veille */
+  expected: number
+}
+
+export interface PlanDay {
+  date: string
+  /** confrontation de ce soir-là : l'adversaire des 76ers */
+  duel?: { abbr: string; atHome: boolean }
+  /** pick déjà connu pour ce jour : le plan ne propose rien d'autre */
+  picked?: string
+  pick?: Option
+}
+
+export interface PlanInput {
+  /** premier jour du plan */
+  from: string
+  /** matchs de la veille de `from` jusqu'au dernier jour du plan */
+  schedule: DaySchedule[]
+  candidates: Candidate[]
+  stats: StatsIndex
+  /** membres pour qui le joueur doit être libre */
+  members: Member[]
+}
+
+const isOut = (c: Candidate) => c.injury?.status.toLowerCase() === 'out'
+
+/** Joueurs qui ont une moyenne et ne sont pas annoncés absents, du meilleur au moins bon. */
+export function planPlayers(candidates: Candidate[], stats: StatsIndex): PlanPlayer[] {
+  const seen = new Set<string>()
+  const out: PlanPlayer[] = []
+  for (const candidate of candidates) {
+    const stat = stats.find(candidate.id, candidate.name)
+    const key = favoriteKey(candidate)
+    if (!stat || isOut(candidate) || seen.has(key)) continue
+    seen.add(key)
+    out.push({ key, candidate, stat })
+  }
+  return out.sort((a, b) => b.stat.avg - a.stat.avg || a.candidate.name.localeCompare(b.candidate.name, 'fr'))
+}
+
+/** Picks de chaque membre rangés par joueur : `lockInfo` n'a plus que les siens à parcourir. */
+function lockReader(members: Member[]) {
+  const byMember = members.map((m) => {
+    const map = new Map<string, PickLite[]>()
+    for (const p of m.picks) {
+      const key = playerKey(p.player)
+      map.set(key, [...(map.get(key) ?? []), p])
+    }
+    return map
+  })
+  return (name: string, date: string) => {
+    const key = playerKey(name)
+    return byMember.flatMap((picks) => {
+      const own = picks.get(key)
+      return own ? [lockInfo(own, name, date)] : []
+    })
+  }
+}
+
+export interface Planner {
+  /** joueurs libres qui jouent ce jour-là, du meilleur au moins bon */
+  options(date: string): Option[]
+  /** joueurs qui jouent ce jour-là mais sont bloqués, du meilleur au moins bon */
+  blocked(date: string): { player: PlanPlayer; daysLeft?: number }[]
+  /** le plan complet, un élément par jour */
+  plan(goal: Goal): PlanDay[]
+}
+
+export function createPlanner({ from, schedule, candidates, stats, members }: PlanInput): Planner {
+  const players = planPlayers(candidates, stats)
+  const locks = lockReader(members)
+  const opponents = new Map(schedule.map((d) => [d.date, opponentsByTeam(d.games)]))
+
+  const playing = (date: string): Option[] => {
+    const tonight = opponents.get(date)
+    const before = opponents.get(addDays(date, -1))
+    return players.flatMap((player) => {
+      const team = player.candidate.teamId ?? ''
+      const opponent = tonight?.get(team)
+      if (!opponent) return []
+      const backToBack = before?.has(team) ?? false
+      return [{ player, opponent, backToBack, expected: player.stat.avg - (backToBack ? BACK_TO_BACK : 0) }]
+    })
+  }
+  const options = (date: string) => playing(date).filter((o) => locks(o.player.candidate.name, date).every((l) => l.state === 'free'))
+
+  return {
+    options,
+    blocked: (date) =>
+      playing(date).flatMap(({ player }) => {
+        const held = locks(player.candidate.name, date).filter((l) => l.state === 'locked')
+        return held.length > 0 ? [{ player, daysLeft: held[0].daysLeft }] : []
+      }),
+    plan(goal) {
+      const days = Array.from({ length: PLAN_DAYS }, (_, i): PlanDay => {
+        const date = addDays(from, i)
+        const sixers = opponents.get(date)?.get(SIXERS_ID)
+        // Avec plusieurs membres comptés, chacun a son pick : aucun ne vaut pour tous.
+        const picked = members.length === 1 ? members[0].picks.find((p) => p.date === date)?.player : undefined
+        return { date, ...(sixers ? { duel: { abbr: sixers.team.abbr, atHome: sixers.atHome } } : {}), ...(picked ? { picked } : {}) }
+      })
+      const open = days.filter((d) => !d.picked)
+      const column = new Map(players.map((p, i) => [p.key, i]))
+      const choices = open.map((day) => {
+        const row = new Map<number, Option>()
+        for (const o of options(day.date)) if (o.player.stat.gp >= MIN_GAMES) row.set(column.get(o.player.key)!, o)
+        return row
+      })
+      const gain = choices.map((row, i) => {
+        const weight = (open[i].duel ? DUEL_WEIGHT[goal] : 1) * (1 - DAILY_DISCOUNT * daysBetween(from, open[i].date))
+        return players.map((_, j) => {
+          const o = row.get(j)
+          return o ? o.expected * weight : undefined
+        })
+      })
+      assign(gain).forEach((j, i) => {
+        if (j !== undefined) open[i].pick = choices[i].get(j)
+      })
+      return days
+    },
+  }
+}
+
+/**
+ * Affectation optimale (algorithme hongrois) : une colonne au plus par ligne et une ligne au plus par colonne, pour le
+ * plus grand gain total. `undefined` = impossible. Remplir une ligne de plus passe toujours avant le gain.
+ */
+export function assign(gain: (number | undefined)[][]): (number | undefined)[] {
+  const n = gain.length
+  const IMPOSSIBLE = 1e6
+  // Autant de colonnes vides que de lignes : chacune peut rester sans joueur.
+  const real = gain[0]?.length ?? 0
+  const m = real + n
+  const cost = (i: number, j: number) => {
+    const g = j < real ? gain[i][j] : undefined
+    return g === undefined ? IMPOSSIBLE : -g
+  }
+  const u = new Array<number>(n + 1).fill(0)
+  const v = new Array<number>(m + 1).fill(0)
+  const rowOf = new Array<number>(m + 1).fill(0) // ligne affectée à la colonne j (0 = aucune), indices à partir de 1
+  for (let i = 1; i <= n; i++) {
+    const way = new Array<number>(m + 1).fill(0)
+    const min = new Array<number>(m + 1).fill(Infinity)
+    const used = new Array<boolean>(m + 1).fill(false)
+    rowOf[0] = i
+    let j0 = 0
+    do {
+      used[j0] = true
+      const i0 = rowOf[j0]
+      let delta = Infinity
+      let j1 = 0
+      for (let j = 1; j <= m; j++) {
+        if (used[j]) continue
+        const c = cost(i0 - 1, j - 1) - u[i0] - v[j]
+        if (c < min[j]) {
+          min[j] = c
+          way[j] = j0
+        }
+        if (min[j] < delta) {
+          delta = min[j]
+          j1 = j
+        }
+      }
+      for (let j = 0; j <= m; j++) {
+        if (used[j]) {
+          u[rowOf[j]] += delta
+          v[j] -= delta
+        } else min[j] -= delta
+      }
+      j0 = j1
+    } while (rowOf[j0] !== 0)
+    while (j0) {
+      rowOf[j0] = rowOf[way[j0]]
+      j0 = way[j0]
+    }
+  }
+  const out = new Array<number | undefined>(n).fill(undefined)
+  for (let j = 1; j <= real; j++) if (rowOf[j] && gain[rowOf[j] - 1][j - 1] !== undefined) out[rowOf[j] - 1] = j - 1
+  return out
+}
+
+/** Moyenne attendue par pick proposé, soirs de confrontation et autres soirs. */
+export function planAverages(plan: PlanDay[]): { duels?: number; others?: number } {
+  const mean = (days: PlanDay[]) => {
+    const v = days.flatMap((d) => (d.pick ? [d.pick.expected] : []))
+    return v.length > 0 ? v.reduce((a, b) => a + b, 0) / v.length : undefined
+  }
+  return { duels: mean(plan.filter((d) => d.duel)), others: mean(plan.filter((d) => !d.duel)) }
+}
+
+/** Jour, après `date`, où le plan utilise ce joueur. */
+export const plannedLater = (plan: PlanDay[], key: string, date: string): PlanDay | undefined =>
+  plan.find((d) => d.date > date && d.pick?.player.key === key)
+
+const GOAL_KEY = 'ttfl76.goal.v1'
+
+export function loadGoal(): Goal {
+  try {
+    return localStorage.getItem(GOAL_KEY) === 'perso' ? 'perso' : 'duels'
+  } catch {
+    return 'duels'
+  }
+}
+
+export function saveGoal(goal: Goal): void {
+  try {
+    localStorage.setItem(GOAL_KEY, goal)
+  } catch {
+    // stockage bloqué : le choix reste valable jusqu'à la fermeture de la page
+  }
+}

@@ -5,12 +5,14 @@ export interface GameLine {
   /** date du match (ISO) */
   date: string
   ttfl: number
+  /** identifiant ESPN de l'adversaire */
+  opponentId?: string
 }
 
 /** Ce qu'on lit de la réponse `athletes/{id}/gamelog` d'ESPN. */
 export interface RawGameLog {
   names?: string[]
-  events?: Record<string, { gameDate?: string }>
+  events?: Record<string, { gameDate?: string; opponent?: { id?: string } }>
   seasonTypes?: Array<{
     displayName?: string
     categories?: Array<{ events?: Array<{ eventId: string; stats: string[] }> }>
@@ -68,7 +70,8 @@ export function parseGameLog(raw: RawGameLog): GameLine[] {
           fg3m: fg3[0],
           malus: malusFromBox({ tov: n('turnovers'), fgm: fg[0], fga: fg[1], fg3m: fg3[0], fg3a: fg3[1], ftm: ft[0], fta: ft[1] }),
         })
-        lines.push({ date: raw.events?.[ev.eventId]?.gameDate ?? '', ttfl })
+        const event = raw.events?.[ev.eventId]
+        lines.push({ date: event?.gameDate ?? '', ttfl, ...(event?.opponent?.id ? { opponentId: String(event.opponent.id) } : {}) })
       }
     }
   }

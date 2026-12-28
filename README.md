@@ -28,6 +28,14 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   jours en rouge, avec le sigle de l'adversaire (« @ » à l'extérieur). Sous la frise : la confrontation du jour affiché,
   la suivante, et les flèches pour avancer ou reculer d'un jour. Source : le calendrier des 76ers d'ESPN (relu au plus
   tard toutes les 3 h), recoupé le 2026-11-27 avec les matchs jour par jour du 20 octobre au 31 décembre, sans écart.
+  **Conseils** : au-dessus des listes, le pick conseillé pour le jour affiché, les joueurs libres classés par moyenne de la
+  saison, et un **plan de 30 jours** (un joueur par soir, chacun une seule fois). Réglage « Priorité » mémorisé sur
+  l'appareil : *Confrontations* garde les meilleurs pour ces soirs-là (ils comptent triple dans le calcul), *Classement
+  perso* compte tous les soirs pareil. Le calcul (`src/lib/plan.ts`) est une affectation optimale sur la moyenne de la saison,
+  moins 1,6 point quand l'équipe a joué la veille : sur 51 soirées de 2026-27, la forme récente, le domicile et
+  l'adversaire n'amélioraient pas la prévision ; ils sont montrés pour information quand on touche un joueur. Les joueurs
+  annoncés absents, ou qui ont joué moins de 5 matchs, ne sont pas dans le plan. Données : une requête ESPN par jour
+  (31, en cache 6 h) et l'effectif de chaque équipe (en cache 3 h).
 - **Scores** (onglet) : on change de jour avec la même frise que « Disponibles » ; par défaut, la nuit en cours ou la
   dernière terminée. À partir de la fermeture du deck, en bas de page : les **meilleurs scores** TTFL tous joueurs
   confondus (10, puis « Voir plus »). Les soirs de confrontation seulement, au-dessus : les picks de l'équipe pour ce
@@ -140,6 +148,7 @@ publie le dossier `dist/` sur GitHub Pages à chaque push sur `main` :
 - Un joueur pické redevient disponible 30 jours après son pick, donc bloqué les 29 jours suivants (`LOCK_DAYS` dans
   `src/lib/availability.ts`). TTFL affiche « bloqué N jours » avec N = 30 − jours écoulés ; vérifié sur le deck de TTFL
   le 19/11/2026 pour 7 joueurs bloqués et pour Wembanyama (pické le 20/10, disponible le 19/11).
+- Un joueur repris avant la fin de son blocage (bonus « Seconde Chance ») est accepté : le compteur repart de ce pick.
 - Un pick préparé à l'avance bloque aussi le joueur dans la fenêtre de 30 jours qui le précède.
 - Score = Pts + Reb + Ast + Stl + Blk + Lancers francs réussis + Tirs réussis + 3 pts réussis − Malus.
 - Date du deck = date à Paris ; fermeture à 00:00 ou au coup d'envoi du premier match s'il a lieu avant minuit.

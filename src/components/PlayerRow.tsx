@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { LockInfo, Member } from '../lib/availability'
-import { fetchRecentGames } from '../lib/espn'
+import { fetchPlayedGames } from '../lib/espn'
 import { FORM_GAMES, formAverage, type FormMode, type GameLine } from '../lib/form'
 import { avgFormat, plural } from '../lib/format'
 import type { RankedRow } from '../lib/groups'
 import { matchupLabel, matchupSymbol, matchupTime, type Opponent } from '../lib/matchups'
 import { Icon } from './Icon'
 
-function injuryBadge(status: string): { label: string; cls: string } {
+export function injuryBadge(status: string): { label: string; cls: string } {
   const s = status.toLowerCase()
   if (s === 'out') return { label: 'Absent', cls: 'bad' }
   if (s.includes('day')) return { label: 'Incertain', cls: 'warn' }
@@ -84,7 +84,7 @@ export function PlayerRow({ ranked: { row: r, stat }, active, favorite, onToggle
     if (!id) return setRecent('error')
     let cancelled = false
     setRecent((prev) => (Array.isArray(prev) ? prev : 'loading'))
-    fetchRecentGames(id).then(
+    fetchPlayedGames(id).then(
       (games) => !cancelled && setRecent(games),
       () => !cancelled && setRecent('error'),
     )

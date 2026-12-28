@@ -23,6 +23,7 @@ import { indexStats, type StatsIndex } from '../lib/seasonStats'
 import { friendlyError } from '../lib/team'
 import { playerKey } from '../lib/ttfl'
 import { useToday } from '../hooks/useToday'
+import { AdviceSection } from './AdviceSection'
 import { DuelStrip } from './DuelStrip'
 import { Icon } from './Icon'
 import { PlayerRow } from './PlayerRow'
@@ -248,6 +249,10 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
             <p className="muted small">
               <Icon name="alerte" /> Aucun pick connu ces deux derniers jours pour {stale.join(', ')} : les disponibilités affichées sont peut-être fausses.
             </p>
+          )}
+
+          {stats.status !== 'error' && active.length > 0 && (
+            <AdviceSection date={date} today={today} members={active} meId={meId} stats={statsIndex} onSelectDay={setDate} />
           )}
 
           <div className="filters">
