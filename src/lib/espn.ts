@@ -1,8 +1,11 @@
 import type { Candidate } from './availability'
+import { addDays } from './dates'
 import { parseSchedule, SIXERS_ID, type Duel, type RawSchedule } from './duels'
 import { parseGameLog, type GameLine, type RawGameLog } from './form'
+import { FRANCHISE_COLORS } from './franchises'
 import { createDeduper, createLimiter } from './limit'
 import { parseBoxScore, type PlayerLine, type RawBoxScore } from './night'
+import { PLAN_DAYS, type DaySchedule } from './plan'
 import { parseSeasonStats, type RawSeasonStats, type SeasonStats } from './seasonStats'
 
 // API publique (non officielle) d'ESPN : renvoie `Access-Control-Allow-Origin: *`,
@@ -155,22 +158,27 @@ export function fetchBoxScore(gameId: string, final: boolean): Promise<PlayerLin
   return final ? cached(`box1.${gameId}`, CACHE_MAX_MS, load) : load()
 }
 
+// La soirée affichée et le plan demandent les mêmes effectifs au même moment.
+const rosterOnce = createDeduper<Candidate[]>()
+
 /** Effectif d'une équipe, avec le statut de blessure de chaque joueur. */
 export function fetchRoster(team: TeamRef): Promise<Candidate[]> {
-  return cached(`roster2.${team.id}`, 3 * 3_600_000, async () => {
-    const data = await getJson<RosterResponse>(`${BASE}/teams/${team.id}/roster`)
-    return (data.athletes ?? []).map((a): Candidate => {
-      const inj = a.injuries?.[0]
-      return {
-        id: a.id,
-        name: a.fullName,
-        team: team.abbr,
-        teamId: team.id,
-        position: a.position?.abbreviation,
-        injury: inj?.status ? { status: inj.status, comment: inj.shortComment } : undefined,
-      }
-    })
-  })
+  return rosterOnce(team.id, () =>
+    cached(`roster2.${team.id}`, 3 * 3_600_000, async () => {
+      const data = await getJson<RosterResponse>(`${BASE}/teams/${team.id}/roster`)
+      return (data.athletes ?? []).map((a): Candidate => {
+        const inj = a.injuries?.[0]
+        return {
+          id: a.id,
+          name: a.fullName,
+          team: team.abbr,
+          teamId: team.id,
+          position: a.position?.abbreviation,
+          injury: inj?.status ? { status: inj.status, comment: inj.shortComment } : undefined,
+        }
+      })
+    }),
+  )
 }
 
 /**
@@ -189,15 +197,16 @@ const gameLogQueue = createLimiter(6)
 const gameLogOnce = createDeduper<GameLine[]>()
 
 /**
- * Les 10 derniers matchs joués d'un joueur (saison régulière), du plus récent au plus ancien, avec leur score TTFL.
- * Une requête d'environ 8 Ko par joueur affiché, faite quand on quitte la moyenne de saison ; mise en cache 2 h.
+ * Les matchs joués d'un joueur (saison régulière), du plus récent au plus ancien, avec leur score TTFL et l'adversaire.
+ * Une requête d'environ 8 Ko par joueur affiché, faite quand on quitte la moyenne de saison ou qu'on ouvre le détail d'un
+ * conseil ; mise en cache 2 h.
  * Au plus 6 requêtes à la fois ; un joueur présent deux fois (favoris et équipe) n'est demandé qu'une fois.
  */
-export function fetchRecentGames(athleteId: string): Promise<GameLine[]> {
+export function fetchPlayedGames(athleteId: string): Promise<GameLine[]> {
   return gameLogOnce(athleteId, () =>
-    cached(`gamelog1.${athleteId}`, 2 * 3_600_000, async () => {
+    cached(`gamelog2.${athleteId}`, 2 * 3_600_000, async () => {
       const url = `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${encodeURIComponent(athleteId)}/gamelog?region=us&lang=en&contentorigin=espn`
-      return parseGameLog(await gameLogQueue(() => getJson<RawGameLog>(url))).slice(0, 10)
+      return parseGameLog(await gameLogQueue(() => getJson<RawGameLog>(url)))
     }),
   )
 }
@@ -225,4 +234,35 @@ export async function fetchNight(date: string): Promise<Night> {
   const list = [...teams.values()]
   const rosters = await Promise.all(list.map(fetchRoster))
   return { games, teams: list, candidates: rosters.flat() }
+}
+
+// Un calendrier d'un mois, c'est une petite requête par jour : pas plus de 6 à la fois.
+const planQueue = createLimiter(6)
+
+/**
+ * Matchs de la veille de `from` au dernier jour du plan, par jour. Mis en cache 6 h : seul le calendrier sert ici, pas les
+ * scores. Les équipes hors NBA (All-Star Game) sont laissées de côté.
+ */
+export function fetchSchedule(from: string): Promise<DaySchedule[]> {
+  return cached(`schedule1.${from}`, 6 * 3_600_000, () =>
+    Promise.all(
+      Array.from({ length: PLAN_DAYS + 1 }, (_, i) => addDays(from, i - 1)).map(async (date) => ({
+        date,
+        games: (await planQueue(() => loadGames(date))).filter((g) => g.home.abbr in FRANCHISE_COLORS && g.away.abbr in FRANCHISE_COLORS),
+      })),
+    ),
+  )
+}
+
+export interface PlanData {
+  schedule: DaySchedule[]
+  candidates: Candidate[]
+}
+
+/** Tout ce que le plan demande à ESPN, moyennes mises à part : le calendrier, puis l'effectif des équipes qui jouent. */
+export async function fetchPlanData(from: string): Promise<PlanData> {
+  const schedule = await fetchSchedule(from)
+  const teams = new Map(schedule.flatMap((d) => d.games.flatMap((g) => [g.home, g.away])).map((t) => [t.id, t] as const))
+  const rosters = await Promise.all([...teams.values()].map((t) => planQueue(() => fetchRoster(t))))
+  return { schedule, candidates: rosters.flat() }
 }

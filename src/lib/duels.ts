@@ -84,7 +84,7 @@ const SINGULAR = new Set(['Heat', 'Jazz', 'Magic', 'Thunder'])
 export const theTeam = (nickname: string): string => `${SINGULAR.has(nickname) ? 'le' : 'les'} ${nickname}`
 
 /** Troisième ligne d'une case : « @IND » à l'extérieur, « MEM » à domicile, « – » sans confrontation. */
-export const tileTag = (duel: Duel | undefined): string => (!duel ? '–' : duel.atHome ? duel.abbr : `@${duel.abbr}`)
+export const tileTag = (duel: Pick<Duel, 'abbr' | 'atHome'> | undefined): string => (!duel ? '–' : duel.atHome ? duel.abbr : `@${duel.abbr}`)
 
 const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 

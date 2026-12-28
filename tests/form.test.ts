@@ -37,6 +37,12 @@ describe('parseGameLog', () => {
     expect(lines).toEqual([{ date: '2026-11-20T01:00Z', ttfl: 20 }])
   })
 
+  it('retient l’adversaire quand ESPN le donne', () => {
+    const log = raw([{ id: 'a', date: '2026-11-20T01:00Z', stats: game }])
+    log.events!.a.opponent = { id: '28' }
+    expect(parseGameLog(log)[0].opponentId).toBe('28')
+  })
+
   it('trie du plus récent au plus ancien', () => {
     const lines = parseGameLog(
       raw([
