@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { Member } from '../lib/availability'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Candidate, Member } from '../lib/availability'
 import { addDays } from '../lib/dates'
-import { tileTag, weekdayShort } from '../lib/duels'
+import { dayTitle, tileTag, weekdayShort } from '../lib/duels'
 import { fetchFormShifts, fetchPlanData, fetchPlayedGames, type PlanData } from '../lib/espn'
 import { averageMinutes, formAverage, gamesWithout, type GameLine } from '../lib/form'
+import { favoriteKey } from '../lib/favorites'
 import { avgFormat, plural } from '../lib/format'
 import { matchupLabel, matchupSymbol, matchupTime, matchupWhen } from '../lib/matchups'
 import {
@@ -12,16 +13,22 @@ import {
   loadGoal,
   PLAN_DAYS,
   planAverages,
+  planChanges,
   plannedLater,
+  plannedName,
   saveGoal,
   type Goal,
   type Option,
+  type PlanChange,
   type PlanDay,
 } from '../lib/plan'
+import { loadPrepicks, removePrepicks, savePrepicks, setPrepick, type Prepicks } from '../lib/prepicks'
 import type { StatsIndex } from '../lib/seasonStats'
 import { friendlyError } from '../lib/team'
 import { Icon } from './Icon'
 import { injuryBadge } from './PlayerRow'
+import { PrepickBadge } from './PrepickBadge'
+import { PrepickSheet } from './PrepickSheet'
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ok'; data: PlanData }
 
@@ -72,16 +79,47 @@ interface Props {
   /** absentes pendant leur chargement */
   stats?: StatsIndex
   onSelectDay: (date: string) => void
+  /** équipe et identité sur l'appareil : les prépicks choisis sont rangés par personne */
+  scope: string
+}
+
+const NO_PREPICKS: Prepicks = {}
+
+/** Ce que le dernier choix a changé, et de quoi revenir en arrière. */
+interface Move {
+  /** choix d'avant */
+  before: Prepicks
+  title: string
+  /** soir libéré par le joueur choisi, à dire en premier */
+  freed?: PlanChange
+  others: PlanChange[]
 }
 
 /** Les conseils : le pick du jour affiché et le plan des 30 prochains jours. Rien à dire d'un jour hors du plan. */
-export function AdviceSection({ date, today, members, meId, stats, onSelectDay }: Props) {
+export function AdviceSection({ date, today, members, meId, stats, onSelectDay, scope }: Props) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [reload, setReload] = useState(0)
   const [view, setView] = useState<'day' | 'plan'>('day')
   const [goal, setGoal] = useState<Goal>(loadGoal)
   const [longList, setLongList] = useState(false)
   const [longPlan, setLongPlan] = useState(false)
+
+  const solo = members.length === 1
+  const mine = solo && (members[0].id === meId || !meId)
+  // Les prépicks sont ceux de la personne qui utilise l'appareil : rien à choisir pour un autre membre ou pour plusieurs.
+  const owner = mine ? `${scope}|${members[0].id}` : undefined
+  const [stored, setStored] = useState<{ owner?: string; list: Prepicks }>({ list: NO_PREPICKS })
+  if (stored.owner !== owner) setStored({ owner, list: owner ? loadPrepicks(owner) : NO_PREPICKS })
+  const prepicks = stored.owner === owner ? stored.list : NO_PREPICKS
+  const [move, setMove] = useState<Move>()
+  const [choosing, setChoosing] = useState<string>()
+  const notice = useRef<HTMLDivElement>(null)
+  // Le compte rendu ne vaut que pour l'écran où le choix a été fait.
+  useEffect(() => setMove(undefined), [date, today, view, goal, owner])
+  useEffect(() => {
+    // Accolades nécessaires : les navigateurs récents renvoient ici une promesse, que React prendrait pour un nettoyage.
+    notice.current?.scrollIntoView({ block: 'nearest' })
+  }, [move])
 
   useEffect(() => {
     let cancelled = false
@@ -119,7 +157,8 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
     [load, today, stats, members, form],
   )
   const formMissing = !!form && form.ids !== '' && form.shifts.size === 0
-  const plan = useMemo(() => planner?.plan(goal) ?? [], [planner, goal])
+  const plan = useMemo(() => planner?.plan(goal, prepicks) ?? [], [planner, goal, prepicks])
+  const dropped = useMemo(() => planner?.dropped(prepicks) ?? [], [planner, prepicks])
   const options = useMemo(() => planner?.options(date) ?? [], [planner, date])
   const blocked = useMemo(() => planner?.blocked(date) ?? [], [planner, date])
 
@@ -136,8 +175,30 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
     setGoal(g)
     saveGoal(g)
   }
-  const solo = members.length === 1
-  const mine = solo && (members[0].id === meId || !meId)
+  const store = (list: Prepicks) => {
+    if (!owner) return
+    setStored({ owner, list })
+    savePrepicks(owner, list)
+  }
+  const change = (day: string, list: Prepicks, title: string) => {
+    if (!planner) return
+    const after = planner.plan(goal, list)
+    const changes = planChanges(plan, after).filter((c) => c.date !== day)
+    const now = plannedName(after.find((d) => d.date === day)!)
+    const freed = now ? changes.find((c) => c.from === now) : undefined
+    setMove({ before: prepicks, title, freed, others: changes.filter((c) => c !== freed) })
+    store(list)
+  }
+  const choose = (day: string, c: Candidate) => {
+    const key = favoriteKey(c)
+    if (prepicks[day]?.key === key) return
+    change(day, setPrepick(prepicks, day, { key, name: c.name }, today), `${c.name} devient ton prépick\u00a0: ${matchupWhen(day, today).toLowerCase()}`)
+  }
+  const backToAdvice = (day: string) => change(day, removePrepicks(prepicks, [day]), `Retour au joueur conseillé\u00a0: ${matchupWhen(day, today).toLowerCase()}`)
+  const undo = () => {
+    if (move) store(move.before)
+    setMove(undefined)
+  }
   const day = plan.find((d) => d.date === date)
 
   return (
@@ -168,7 +229,26 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
 
       {planner && (
         <>
-          {view === 'day' && day && <BestPick day={day} plan={plan} options={options} mine={mine} />}
+          {view === 'day' && day && (
+            <BestPick day={day} plan={plan} options={options} mine={mine} onChange={() => setChoosing(date)} onReset={() => backToAdvice(date)} />
+          )}
+          {move && (
+            <div ref={notice} className="move-wrap">
+              <MoveNotice move={move} onUndo={undo} />
+            </div>
+          )}
+          {dropped.length > 0 && (
+            <div className="notice warn" role="status">
+              {dropped.map((d) => (
+                <p key={d}>
+                  {dayTitle(d)}&nbsp;: {prepicks[d].name} est bloqué par un pick déjà fait. Ce soir-là revient au joueur conseillé.
+                </p>
+              ))}
+              <button type="button" className="btn small" onClick={() => store(removePrepicks(prepicks, dropped))}>
+                Compris
+              </button>
+            </div>
+          )}
           <GoalChoice goal={goal} onChoose={chooseGoal} />
 
           {view === 'day' && options.length > 0 && (
@@ -180,7 +260,7 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
               {date === today && formMissing && <p className="muted small">Derniers matchs indisponibles&nbsp;: la forme récente n’est pas comptée.</p>}
               <ol className="plain advice-list">
                 {options.slice(0, shown).map((o, i) => (
-                  <OptionRow key={o.player.key} rank={i + 1} option={o} keptFor={goal === 'duels' ? keptFor(plan, o, date) : undefined} />
+                  <OptionRow key={o.player.key} rank={i + 1} option={o} plan={plan} date={date} goal={goal} onChoose={mine && !day?.picked ? (c) => choose(date, c) : undefined} />
                 ))}
               </ol>
               {options.length > SHORT_LIST && (
@@ -193,7 +273,7 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
                   <h3>En forme ce soir, plus bas dans le classement</h3>
                   <ol className="plain advice-list">
                     {rising.map(({ option, rank }) => (
-                      <OptionRow key={option.player.key} rank={rank} option={option} keptFor={goal === 'duels' ? keptFor(plan, option, date) : undefined} />
+                      <OptionRow key={option.player.key} rank={rank} option={option} plan={plan} date={date} goal={goal} onChoose={mine && !day?.picked ? (c) => choose(date, c) : undefined} />
                     ))}
                   </ol>
                 </>
@@ -210,6 +290,7 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
                   <PlanRow
                     key={d.date}
                     day={d}
+                    onChange={mine && !d.picked ? () => setChoosing(d.date) : undefined}
                     onSelect={() => {
                       onSelectDay(d.date)
                       setView('day')
@@ -223,12 +304,49 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay }
               <p className="muted small">
                 En rouge, les soirs de confrontation. Le plan est recalculé après chaque pick relevé et à chaque blessure annoncée ; les joueurs annoncés
                 absents n’y sont pas. Chaque joueur n’y sert qu’une fois, à cause du blocage de 30 jours.
+                {mine && ' « Ton choix » ne bouge pas : les autres prépicks se recalculent autour. Les prépicks restent sur cet appareil, le pick se fait toujours sur TTFL.'}
               </p>
             </>
           )}
         </>
       )}
+      {planner && choosing && (
+        <PrepickSheet
+          date={choosing}
+          today={today}
+          options={planner.options(choosing)}
+          plan={plan}
+          onChoose={(c) => choose(choosing, c)}
+          onClose={() => setChoosing(undefined)}
+        />
+      )}
     </section>
+  )
+}
+
+const changeText = (c: PlanChange) => `${dayTitle(c.date)}\u00a0: ${c.to ?? 'personne'} ${c.from ? `remplace ${c.from}` : 'est ajouté'}.`
+
+function MoveNotice({ move, onUndo }: { move: Move; onUndo: () => void }) {
+  const { title, freed, others } = move
+  return (
+    <div className="notice ok move" role="status">
+      <p>
+        <strong>{title}</strong>
+      </p>
+      {freed && <p>{changeText(freed)}</p>}
+      {!freed && others.length === 0 && <p>Les autres soirs ne changent pas.</p>}
+      {others.length > 0 && (
+        <details>
+          <summary>{others.length > 1 ? `${others.length} autres soirs ajustés` : 'Un autre soir ajusté'}</summary>
+          {others.map((c) => (
+            <p key={c.date}>{changeText(c)}</p>
+          ))}
+        </details>
+      )}
+      <button type="button" className="btn small" onClick={onUndo}>
+        Annuler
+      </button>
+    </div>
   )
 }
 
@@ -238,7 +356,17 @@ function keptFor(plan: PlanDay[], o: Option, date: string): string | undefined {
   return later?.duel ? later.date : undefined
 }
 
-function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[]; options: Option[]; mine: boolean }) {
+interface BestPickProps {
+  day: PlanDay
+  plan: PlanDay[]
+  options: Option[]
+  /** la personne qui regarde est celle qui picke : elle peut changer son prépick */
+  mine: boolean
+  onChange: () => void
+  onReset: () => void
+}
+
+function BestPick({ day, plan, options, mine, onChange, onReset }: BestPickProps) {
   if (day.picked) {
     return (
       <div className="best">
@@ -247,7 +375,29 @@ function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[];
       </div>
     )
   }
+  const actions = mine && (
+    <div className="best-actions">
+      <button type="button" className="btn" onClick={onChange}>
+        Changer
+      </button>
+      {day.chosen && (
+        <button type="button" className="btn ghost" onClick={onReset}>
+          Revenir au conseil
+        </button>
+      )}
+    </div>
+  )
   const best = day.pick
+  if (!best && day.chosen) {
+    return (
+      <div className="best">
+        <span className="best-label">Ton prépick, choisi par toi</span>
+        <strong className="best-name">{day.chosen.name}</strong>
+        <p>{day.chosen.problem === 'absent' ? 'Il est annoncé absent' : 'Il n’a pas de match ce soir-là'}&nbsp;: choisis un autre joueur ou reviens au conseil.</p>
+        {actions}
+      </div>
+    )
+  }
   if (!best) return <p className="muted advice-wait">{options.length === 0 ? 'Aucun joueur à conseiller ce jour-là.' : 'Le plan ne propose personne ce jour-là.'}</p>
 
   const saved = options
@@ -262,7 +412,7 @@ function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[];
   const injury = candidate.injury && injuryBadge(candidate.injury.status)
   return (
     <div className="best">
-      <span className="best-label">Le pick conseillé</span>
+      <span className="best-label">{day.chosen ? 'Ton prépick, choisi par toi' : mine ? 'Ton prépick, conseillé' : 'Le pick conseillé'}</span>
       <strong className="best-name">{candidate.name}</strong>
       <strong className="best-avg">
         {avgFormat.format(best.expected)}
@@ -277,10 +427,13 @@ function BestPick({ day, plan, options, mine }: { day: PlanDay; plan: PlanDay[];
         {`Moyenne de la saison\u00a0: ${avgFormat.format(stat.avg)}. `}
         {best.form !== undefined && Math.abs(best.form) >= VISIBLE_BONUS && `Forme récente\u00a0: ${signedFormat.format(best.form)}. `}
         {best.absent && best.absent.bonus >= VISIBLE_BONUS && `${without(best.absent.names)}\u00a0: ${signedFormat.format(best.absent.bonus)}. `}
-        {saved.length > 0
-          ? `${saved.length > 1 ? 'Mieux classés, mais gardés' : 'Mieux classé, mais gardé'} pour un autre soir\u00a0: ${enumerate(named)}.`
-          : 'Aucun joueur mieux classé n’est gardé pour un autre soir.'}
+        {day.chosen
+          ? 'Le plan garde ton choix, même si un autre joueur paraît meilleur.'
+          : saved.length > 0
+            ? `${saved.length > 1 ? 'Mieux classés, mais gardés' : 'Mieux classé, mais gardé'} pour un autre soir\u00a0: ${enumerate(named)}.`
+            : 'Aucun joueur mieux classé n’est gardé pour un autre soir.'}
       </p>
+      {actions}
     </div>
   )
 }
@@ -301,7 +454,19 @@ function GoalChoice({ goal, onChoose }: { goal: Goal; onChoose: (g: Goal) => voi
   )
 }
 
-function OptionRow({ rank, option, keptFor }: { rank: number; option: Option; keptFor?: string }) {
+interface OptionRowProps {
+  rank: number
+  option: Option
+  plan: PlanDay[]
+  date: string
+  goal: Goal
+  /** absent si la personne ne peut pas choisir ce joueur en prépick */
+  onChoose?: (candidate: Candidate) => void
+}
+
+function OptionRow({ rank, option, plan, date, goal, onChoose }: OptionRowProps) {
+  const kept = !onChoose && goal === 'duels' ? keptFor(plan, option, date) : undefined
+  const current = plan.find((d) => d.date === date)?.pick?.player.key === option.player.key
   const [open, setOpen] = useState(false)
   const { candidate, stat } = option.player
   const injury = candidate.injury && injuryBadge(candidate.injury.status)
@@ -320,7 +485,8 @@ function OptionRow({ rank, option, keptFor }: { rank: number; option: Option; ke
             {opponent.team.logo && <img className="opp-logo" src={opponent.team.logo} alt="" width={20} height={20} loading="lazy" />}
             <strong>{opponent.team.abbr}</strong>
             <span>à {matchupTime(opponent)}</span>
-            {keptFor && <span className="badge kept">Gardé {shortDay(keptFor)}</span>}
+            {kept && <span className="badge kept">Gardé {shortDay(kept)}</span>}
+            {onChoose && <PrepickBadge plan={plan} playerKey={option.player.key} date={date} />}
             {option.backToBack && <span className="badge muted">Match la veille</span>}
             {option.form !== undefined && Math.abs(option.form) >= VISIBLE_BONUS && (
               <span className={`badge ${option.form > 0 ? 'plus' : 'muted'}`}>
@@ -340,6 +506,13 @@ function OptionRow({ rank, option, keptFor }: { rank: number; option: Option; ke
         <Icon name="bas" />
       </button>
       {open && <OptionDetail option={option} />}
+      {open && onChoose && !current && (
+        <div className="advice-choose">
+          <button type="button" className="btn" onClick={() => onChoose(candidate)}>
+            Choisir en prépick
+          </button>
+        </div>
+      )}
     </li>
   )
 }
@@ -462,10 +635,10 @@ function Averages({ plan }: { plan: PlanDay[] }) {
   )
 }
 
-function PlanRow({ day, onSelect }: { day: PlanDay; onSelect: () => void }) {
+function PlanRow({ day, onSelect, onChange }: { day: PlanDay; onSelect: () => void; onChange?: () => void }) {
   const o = day.pick
   return (
-    <li>
+    <li className="plan-item">
       <button type="button" className="plan-row" onClick={onSelect}>
         <span className={`plan-day${day.duel ? ' duel' : ''}`}>
           <span>
@@ -479,15 +652,22 @@ function PlanRow({ day, onSelect }: { day: PlanDay; onSelect: () => void }) {
           )}
         </span>
         <span className="player-id">
-          <strong>{day.picked ?? o?.player.candidate.name ?? 'Personne à conseiller'}</strong>
+          <strong>{plannedName(day) ?? 'Personne à conseiller'}</strong>
           <small>
             {day.picked
               ? 'Pick déjà fait'
-              : o && `${o.player.candidate.team} ${matchupSymbol(o.opponent)} ${o.opponent.team.abbr}${o.backToBack ? ', match la veille' : ''}`}
+              : o && `${o.player.candidate.team} ${matchupSymbol(o.opponent)} ${o.opponent.team.abbr}${o.backToBack ? ', match la veille' : ''}${o.player.candidate.injury ? `, ${injuryBadge(o.player.candidate.injury.status).label.toLowerCase()}` : ''}`}
+            {day.chosen?.problem && (day.chosen.problem === 'absent' ? 'Annoncé absent, à changer' : 'Pas de match, à changer')}
+            {day.chosen && <span className="badge mine">Ton choix</span>}
           </small>
         </span>
         {o && <strong className="plan-avg">{avgFormat.format(o.expected)}</strong>}
       </button>
+      {onChange && (
+        <button type="button" className="link" aria-label={`Changer le prépick du ${shortDay(day.date)}`} onClick={onChange}>
+          Changer
+        </button>
+      )}
     </li>
   )
 }

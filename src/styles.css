@@ -1364,6 +1364,117 @@ div.leader-row {
   font-variant-numeric: tabular-nums;
 }
 
+.plan-item {
+  display: flex;
+  align-items: center;
+}
+.plan-item .plan-row {
+  flex: 1;
+  min-width: 0;
+}
+.plan-item .link {
+  min-height: 44px;
+  padding: 0 var(--gutter) 0 0;
+}
+.plan-item .link::after {
+  inset: 0;
+}
+.plan-row small .badge {
+  margin-left: 6px;
+}
+.badge.mine {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Prépick : boutons du bandeau, compte rendu d'un choix, fenêtre de choix */
+.best-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.best-actions .btn {
+  background: var(--accent-text);
+  border-color: var(--accent-text);
+  color: var(--accent);
+}
+.best-actions .btn.ghost {
+  background: none;
+  color: var(--accent-text);
+}
+.best :focus-visible {
+  outline-color: var(--accent-text);
+}
+.move-wrap {
+  /* défilement jusqu'au compte rendu : ni sous l'en-tête, ni sous les onglets */
+  scroll-margin: calc(var(--topbar) + 8px) 0 calc(80px + env(safe-area-inset-bottom));
+}
+.move p {
+  margin: 0 0 4px;
+}
+.move summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.advice-choose {
+  padding: 0 var(--gutter) 12px 44px;
+}
+.sheet {
+  width: min(720px, 100%);
+  max-width: 100%;
+  max-height: 88dvh;
+  margin: auto auto 0;
+  padding: 0 0 env(safe-area-inset-bottom);
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sheet::backdrop {
+  background: rgb(4 14 30 / 0.6);
+}
+.sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px var(--gutter) 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.sheet-head h2 {
+  margin: 0;
+}
+.sheet-head .btn {
+  min-height: 44px;
+}
+.sheet-head input {
+  flex: 1 0 100%;
+}
+.sheet .advice-list {
+  margin: 0;
+}
+.sheet .advice-row {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+.sheet-empty {
+  margin: 0;
+  padding: 16px var(--gutter);
+}
+
 /* Équipe : codes, commandes, membres */
 .code {
   font-size: 2.4rem;

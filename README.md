@@ -40,6 +40,11 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   et ceux qui ont joué moins de 5 matchs ne sont pas dans le plan. Données : une requête ESPN par jour
   (31, en cache 6 h), l'effectif de chaque équipe (en cache 3 h) et les matchs des 40 joueurs libres les mieux classés du
   soir (en cache 2 h).
+  **Prépicks** : le joueur conseillé de chaque soir est ton prépick, et « Changer » (sur le jour affiché ou dans le plan) en
+  choisit un autre parmi tes joueurs libres. Ce choix est fixe, même si le joueur est incertain ; tout le reste du plan se
+  recalcule autour, avec la liste des soirs changés et « Annuler ». « Revenir au conseil » enlève le choix. Un joueur choisi
+  pour deux soirs garde le dernier ; un vrai pick relevé passe toujours avant. Enregistrés sur l'appareil
+  (`src/lib/prepicks.ts`), sans effet sur le site TTFL. Seulement quand on ne compte que soi.
 - **Scores** (onglet) : on change de jour avec la même frise que « Disponibles » ; par défaut, la nuit en cours ou la
   dernière terminée. À partir de la fermeture du deck, en bas de page : les **meilleurs scores** TTFL tous joueurs
   confondus (10, puis « Voir plus »). Les soirs de confrontation seulement, au-dessus : les picks de l'équipe pour ce

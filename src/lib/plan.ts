@@ -4,6 +4,7 @@ import { SIXERS_ID } from './duels'
 import type { Game } from './espn'
 import { favoriteKey } from './favorites'
 import { opponentsByTeam, type Opponent } from './matchups'
+import type { Prepicks } from './prepicks'
 import type { SeasonStat, StatsIndex } from './seasonStats'
 import { playerKey } from './ttfl'
 
@@ -79,6 +80,9 @@ export interface PlanDay {
   duel?: { abbr: string; atHome: boolean }
   /** pick déjà connu pour ce jour : le plan ne propose rien d'autre */
   picked?: string
+  /** prépick choisi à la main : le plan le garde et s'organise autour */
+  chosen?: { name: string; problem?: 'absent' | 'sans match' }
+  /** joueur prévu ce soir-là : conseillé, ou choisi à la main s'il peut jouer */
   pick?: Option
 }
 
@@ -155,8 +159,10 @@ export interface Planner {
   options(date: string): Option[]
   /** joueurs qui jouent ce jour-là mais sont bloqués, du meilleur au moins bon */
   blocked(date: string): { player: PlanPlayer; daysLeft?: number }[]
-  /** le plan complet, un élément par jour */
-  plan(goal: Goal): PlanDay[]
+  /** le plan complet, un élément par jour ; les prépicks choisis à la main y sont fixes */
+  plan(goal: Goal, prepicks?: Prepicks): PlanDay[]
+  /** jours dont le prépick choisi ne tient plus : un vrai pick bloque maintenant ce joueur */
+  dropped(prepicks: Prepicks): string[]
 }
 
 export function createPlanner({ from, schedule, candidates, stats, members, form }: PlanInput): Planner {
@@ -181,7 +187,10 @@ export function createPlanner({ from, schedule, candidates, stats, members, form
     })
     return found.sort((a, b) => b.expected - a.expected)
   }
-  const options = (date: string) => playing(date).filter((o) => locks(o.player.candidate.name, date).every((l) => l.state === 'free'))
+  const isFree = (name: string, date: string) => locks(name, date).every((l) => l.state === 'free')
+  // Avec plusieurs membres comptés, chacun a son pick : aucun ne vaut pour tous.
+  const realPick = (date: string) => (members.length === 1 ? members[0].picks.find((p) => p.date === date)?.player : undefined)
+  const options = (date: string) => playing(date).filter((o) => isFree(o.player.candidate.name, date))
 
   return {
     options,
@@ -190,19 +199,30 @@ export function createPlanner({ from, schedule, candidates, stats, members, form
         const held = locks(player.candidate.name, date).filter((l) => l.state === 'locked')
         return held.length > 0 ? [{ player, daysLeft: held[0].daysLeft }] : []
       }),
-    plan(goal) {
+    dropped: (prepicks) =>
+      Object.keys(prepicks)
+        .filter((date) => date >= from && !realPick(date) && !isFree(prepicks[date].name, date))
+        .sort(),
+    plan(goal, prepicks = {}) {
+      const kept = new Set<string>()
       const days = Array.from({ length: PLAN_DAYS }, (_, i): PlanDay => {
         const date = addDays(from, i)
         const sixers = opponents.get(date)?.get(SIXERS_ID)
-        // Avec plusieurs membres comptés, chacun a son pick : aucun ne vaut pour tous.
-        const picked = members.length === 1 ? members[0].picks.find((p) => p.date === date)?.player : undefined
-        return { date, ...(sixers ? { duel: { abbr: sixers.team.abbr, atHome: sixers.atHome } } : {}), ...(picked ? { picked } : {}) }
+        const picked = realPick(date)
+        const day: PlanDay = { date, ...(sixers ? { duel: { abbr: sixers.team.abbr, atHome: sixers.atHome } } : {}), ...(picked ? { picked } : {}) }
+        const own = picked ? undefined : prepicks[date]
+        if (!own || !isFree(own.name, date)) return day
+        kept.add(own.key)
+        const pick = playing(date).find((o) => o.player.key === own.key)
+        if (pick) return { ...day, chosen: { name: own.name }, pick }
+        const absent = candidates.some((c) => favoriteKey(c) === own.key && isOut(c))
+        return { ...day, chosen: { name: own.name, problem: absent ? 'absent' : 'sans match' } }
       })
-      const open = days.filter((d) => !d.picked)
+      const open = days.filter((d) => !d.picked && !d.chosen)
       const column = new Map(players.map((p, i) => [p.key, i]))
       const choices = open.map((day) => {
         const row = new Map<number, Option>()
-        for (const o of options(day.date)) if (o.player.stat.gp >= MIN_GAMES) row.set(column.get(o.player.key)!, o)
+        for (const o of options(day.date)) if (o.player.stat.gp >= MIN_GAMES && !kept.has(o.player.key)) row.set(column.get(o.player.key)!, o)
         return row
       })
       const gain = choices.map((row, i) => {
@@ -290,6 +310,25 @@ export function planAverages(plan: PlanDay[]): { duels?: number; others?: number
 /** Jour, après `date`, où le plan utilise ce joueur. */
 export const plannedLater = (plan: PlanDay[], key: string, date: string): PlanDay | undefined =>
   plan.find((d) => d.date > date && d.pick?.player.key === key)
+
+/** Joueur prévu un jour du plan, quelle qu'en soit l'origine. */
+export const plannedName = (day: PlanDay | undefined): string | undefined => day?.picked ?? day?.chosen?.name ?? day?.pick?.player.candidate.name
+
+export interface PlanChange {
+  date: string
+  from?: string
+  to?: string
+}
+
+/** Soirs dont le joueur prévu change d'un plan à l'autre. */
+export function planChanges(before: PlanDay[], after: PlanDay[]): PlanChange[] {
+  const old = new Map(before.map((d) => [d.date, plannedName(d)]))
+  return after.flatMap((d) => {
+    const from = old.get(d.date)
+    const to = plannedName(d)
+    return from === to ? [] : [{ date: d.date, from, to }]
+  })
+}
 
 const GOAL_KEY = 'ttfl76.goal.v1'
 
