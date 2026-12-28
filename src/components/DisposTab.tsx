@@ -252,7 +252,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
           )}
 
           {stats.status !== 'error' && active.length > 0 && (
-            <AdviceSection date={date} today={today} members={active} meId={meId} stats={statsIndex} onSelectDay={setDate} />
+            <AdviceSection date={date} today={today} members={active} meId={meId} stats={statsIndex} onSelectDay={setDate} scope={scope} />
           )}
 
           <div className="filters">

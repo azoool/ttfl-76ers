@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { lockInfo, type Candidate, type Member } from '../src/lib/availability'
 import { addDays } from '../src/lib/dates'
 import type { Game, TeamRef } from '../src/lib/espn'
-import { assign, createPlanner, planAverages, plannedLater, PLAN_DAYS, type DaySchedule, type PlanInput } from '../src/lib/plan'
+import { assign, createPlanner, planAverages, planChanges, plannedLater, PLAN_DAYS, type DaySchedule, type PlanInput } from '../src/lib/plan'
 import { indexStats } from '../src/lib/seasonStats'
 
 const FROM = '2026-12-28'
@@ -131,6 +131,40 @@ describe('plan', () => {
     expect(first).toMatchObject({ picked: 'Star Un' })
     expect(first.pick).toBeUndefined()
     expect(third.pick?.player.candidate.name).toBe('Bon Deux')
+  })
+
+  describe('prépick choisi à la main', () => {
+    const pre = (name: string) => ({ key: `id:${name}`, name })
+
+    it('fixe ce soir-là ; les autres soirs se recalculent (la star était prévue le surlendemain)', () => {
+      const p = planner({ schedule: two })
+      const before = p.plan('duels')
+      const after = p.plan('duels', { [FROM]: pre('Star Un') })
+      expect(after[0]).toMatchObject({ chosen: { name: 'Star Un' }, pick: { expected: 50 } })
+      expect(planChanges(before, after)).toEqual([
+        { date: FROM, from: 'Bon Deux', to: 'Star Un' },
+        { date: addDays(FROM, 2), from: 'Star Un', to: 'Bon Deux' },
+      ])
+    })
+
+    it('un incertain reste ; un absent ou un joueur sans match reste aussi, mais signalé et sans score', () => {
+      const hurt = (status: string) => [candidate(players[0], status), candidate(players[1]), candidate(players[2])]
+      const day = (over: Partial<PlanInput>, date = FROM) => planner({ schedule: two, ...over }).plan('duels', { [date]: pre('Star Un') }).find((d) => d.date === date)!
+      expect(day({ candidates: hurt('Day-To-Day') }).pick?.expected).toBe(50)
+      expect(day({ candidates: hurt('Out') })).toMatchObject({ chosen: { problem: 'absent' } })
+      expect(day({ candidates: hurt('Out') }).pick).toBeUndefined()
+      expect(day({}, addDays(FROM, 1))).toMatchObject({ chosen: { problem: 'sans match' } })
+    })
+
+    it('un vrai pick passe avant : même jour, ou joueur désormais bloqué', () => {
+      const same = planner({ schedule: two, members: [member([{ date: FROM, player: 'Bon Deux' }])] })
+      expect(same.plan('duels', { [FROM]: pre('Star Un') })[0]).toMatchObject({ picked: 'Bon Deux' })
+      expect(same.dropped({ [FROM]: pre('Star Un') })).toEqual([])
+      const used = planner({ schedule: two, members: [member([{ date: addDays(FROM, -1), player: 'Star Un' }])] })
+      const list = { [FROM]: pre('Star Un'), [addDays(FROM, -3)]: pre('Star Un') }
+      expect(used.plan('duels', list)[0].chosen).toBeUndefined()
+      expect(used.dropped(list)).toEqual([FROM])
+    })
   })
 
   it('plusieurs membres comptés : libre pour chacun', () => {
