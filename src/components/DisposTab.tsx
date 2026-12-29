@@ -18,7 +18,7 @@ import { plural } from '../lib/format'
 import { franchiseColor } from '../lib/franchises'
 import { groupByTeam, type RankedRow } from '../lib/groups'
 import { formPeriodText, nextFormMode, type FormMode } from '../lib/form'
-import { matchupWhen, opponentsByTeam } from '../lib/matchups'
+import { matchupLabel, matchupSymbol, matchupWhen, opponentsByTeam } from '../lib/matchups'
 import { indexStats, type StatsIndex } from '../lib/seasonStats'
 import { friendlyError } from '../lib/team'
 import { playerKey } from '../lib/ttfl'
@@ -133,7 +133,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
     () => new Map(load.status === 'ok' ? load.night.teams.map((t) => [t.id, t.abbr] as const) : []),
     [load],
   )
-  // Adversaire du jour de chaque équipe (« vs » à domicile, « @ » à l'extérieur), affiché dans la case des favoris.
+  // Adversaire du jour de chaque équipe (« vs » à domicile, « @ » à l'extérieur), affiché dans la case des favoris et sous le nom de l'équipe.
   const opponents = useMemo(() => opponentsByTeam(load.status === 'ok' ? load.night.games : []), [load])
   // Favoris disponibles / indisponibles pour les membres comptés (par défaut : moi).
   const { free: favFree, blocked: favBlocked } = useMemo(() => splitByAvailability(favRows), [favRows])
@@ -387,6 +387,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
 
           {groups.map((g) => {
             const isOpen = searching || open.has(g.id)
+            const opponent = opponents.get(g.id)
             return (
               <section key={g.id} className="team" style={{ '--franchise': franchiseColor(g.abbr) } as CSSProperties}>
                 <h2 className="team-title">
@@ -403,7 +404,18 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                         {g.abbr}
                       </span>
                     )}
-                    <span className="team-name">{g.name}</span>
+                    <span className="team-id">
+                      <span className="team-name">{g.name}</span>
+                      {opponent && (
+                        <span className="tonight" title={matchupLabel(opponent)}>
+                          <span className="vs">{matchupSymbol(opponent)}</span>
+                          {opponent.team.logo ? (
+                            <img className="opp-logo" src={opponent.team.logo} alt={opponent.team.name} width={20} height={20} loading="lazy" />
+                          ) : null}
+                          <strong>{opponent.team.abbr}</strong>
+                        </span>
+                      )}
+                    </span>
                     <span className="team-count">{plural(g.rows.length, 'joueur', 'joueurs')}</span>
                     <Icon name="bas" />
                   </button>

@@ -912,9 +912,14 @@ div.leader-row {
 .team:not(.fav) .team-head[aria-expanded='true']:focus-visible {
   outline-color: #fff;
 }
-.team-name {
+.team-id,
+.team.fav .team-name {
   flex: 1;
   min-width: 0;
+}
+.team-name {
+  display: block;
+  line-height: 1.25;
   font-size: 1.1rem;
   font-weight: 700;
   font-stretch: 86%;
@@ -1046,6 +1051,11 @@ div.leader-row {
 }
 .tonight strong {
   color: var(--text);
+}
+/* Sur la couleur de l'équipe dépliée, tout l'en-tête est blanc. */
+.team-head[aria-expanded='true'] .tonight,
+.team-head[aria-expanded='true'] .tonight strong {
+  color: inherit;
 }
 .opp-logo {
   width: 20px;
