@@ -912,6 +912,24 @@ div.leader-row {
 .team:not(.fav) .team-head[aria-expanded='true']:focus-visible {
   outline-color: #fff;
 }
+/* Nom, puis adversaire du jour sur la même ligne ; il passe dessous quand l'écran est trop étroit, sans agrandir la case. */
+.team-id {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  line-height: 1.15;
+}
+.team-id .team-name {
+  flex: none;
+  max-width: 100%;
+}
+.team-id .opp-logo {
+  width: 18px;
+  height: 18px;
+}
 .team-name {
   flex: 1;
   min-width: 0;
@@ -1046,6 +1064,11 @@ div.leader-row {
 }
 .tonight strong {
   color: var(--text);
+}
+/* Sur la couleur de l'équipe dépliée, tout l'en-tête est blanc. */
+.team-head[aria-expanded='true'] .tonight,
+.team-head[aria-expanded='true'] .tonight strong {
+  color: inherit;
 }
 .opp-logo {
   width: 20px;

@@ -19,7 +19,8 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   (pastille ✕ pour les retirer). Ils sont enregistrés sur l'appareil (localStorage), pas partagés avec l'équipe.
   Dans « Favoris », les joueurs sont séparés en **disponibles** et **indisponibles** pour les membres comptés, et chaque
   case indique, sous le nom, le match du jour affiché (« Ce soir », « Demain » ou la date) : « vs » + logo + sigle quand le
-  joueur joue à domicile, « @ » à l'extérieur, puis l'heure du match (heure de Paris).
+  joueur joue à domicile, « @ » à l'extérieur, puis l'heure du match (heure de Paris). Dans « Toutes les équipes », ce
+  même adversaire (« vs » ou « @ » + logo + sigle) est écrit une seule fois, à côté du nom de chaque équipe.
   **Profil** : dans une équipe, seul ton propre membre est compté par défaut (tu vois tes disponibilités, pas celles de
   tout le monde) ; les pastilles de membres, « Moi seul » et « Toute l'équipe » changent ce choix, qui est mémorisé sur
   l'appareil.
