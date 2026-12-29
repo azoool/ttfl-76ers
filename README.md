@@ -46,11 +46,13 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   pour deux soirs garde le dernier ; un vrai pick relevé passe toujours avant. Enregistrés sur l'appareil
   (`src/lib/prepicks.ts`), sans effet sur le site TTFL. Seulement quand on ne compte que soi.
 - **Scores** (onglet) : on change de jour avec la même frise que « Disponibles » ; par défaut, la nuit en cours ou la
-  dernière terminée. À partir de la fermeture du deck, en bas de page : les **meilleurs scores** TTFL tous joueurs
-  confondus (10, puis « Voir plus »). Les soirs de confrontation seulement, au-dessus : les picks de l'équipe pour ce
-  jour, regroupés par joueur (« 47 × 3 » quand trois membres ont pické le même joueur) et classés par score, puis ceux de
-  **l'équipe adverse** (le compte de franchise TTFL de l'adversaire NBA des 76ers), que le relevé de la nuit lit sur sa
-  page équipe. Total d'une équipe = somme des scores × nombre de membres qui ont pické le joueur (le bonus x2 ne compte
+  dernière terminée. À partir de la fermeture du deck : les **picks de l'équipe** pour ce jour, regroupés par joueur
+  (« 47 × 3 » quand trois membres ont pické le même joueur) et classés par score, avec le total. Les soirs de
+  confrontation s'ajoutent ceux de **l'équipe adverse** (le compte de franchise TTFL de l'adversaire NBA des 76ers), que
+  le relevé de la nuit lit sur sa page équipe ; on touche un joueur pour voir qui l'a pris. Les autres soirs, la place
+  libre sert à écrire les pseudos sous chaque joueur. En bas de page : les **meilleurs scores** TTFL tous joueurs
+  confondus (10, puis « Voir plus »).
+  Total d'une équipe = somme des scores × nombre de membres qui ont pické le joueur (le bonus x2 ne compte
   pas dans le classement par équipe). À côté de chaque joueur : son adversaire (« vs » à domicile, « @ » à
   l’extérieur) et le score du match, les points de son équipe d’abord.
   Les scores TTFL sont recalculés depuis les box scores ESPN avec la formule TTFL
