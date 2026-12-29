@@ -53,27 +53,46 @@ function Match({ game, team }: { game: PickGroup['game']; team: PickGroup['team'
   )
 }
 
-/** Liste compacte des picks d'une équipe : une ligne par joueur, membres affichés en touchant la ligne. */
-function PickList({ groups, open, onToggle, prefix, over }: { groups: PickGroup[]; open?: string; onToggle: (key?: string) => void; prefix: string; over: boolean }) {
+interface PickListProps {
+  groups: PickGroup[]
+  open?: string
+  onToggle: (key?: string) => void
+  prefix: string
+  over: boolean
+  /** affiche les membres sous chaque joueur sans avoir à toucher la ligne */
+  named?: boolean
+}
+
+/** Liste compacte des picks d'une équipe : une ligne par joueur, membres affichés en touchant la ligne (ou toujours). */
+function PickList({ groups, open, onToggle, prefix, over, named }: PickListProps) {
   return (
     <ul className="night-list">
       {groups.map((g) => {
         const key = `${prefix}:${g.key}`
         const st = status(g.game, isIdle(g), over)
-        const shown = open === key
+        const shown = named || open === key
         const who = g.members.map((m) => m.name).join(', ')
+        const cells = (
+          <>
+            <Logo team={g.team} />
+            <span className="night-name">{shortName(g.player)}</span>
+            <Match game={g.game} team={g.team} />
+            <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
+            <span className="night-score">
+              {g.score ?? '—'}
+              {g.members.length > 1 && <span className="night-times"> ×{g.members.length}</span>}
+            </span>
+          </>
+        )
         return (
           <li key={key}>
-            <button type="button" className="night-row" aria-expanded={shown} title={who} onClick={() => onToggle(shown ? undefined : key)}>
-              <Logo team={g.team} />
-              <span className="night-name">{shortName(g.player)}</span>
-              <Match game={g.game} team={g.team} />
-              <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
-              <span className="night-score">
-                {g.score ?? '—'}
-                {g.members.length > 1 && <span className="night-times"> ×{g.members.length}</span>}
-              </span>
-            </button>
+            {named ? (
+              <div className="night-row">{cells}</div>
+            ) : (
+              <button type="button" className="night-row" aria-expanded={shown} title={who} onClick={() => onToggle(shown ? undefined : key)}>
+                {cells}
+              </button>
+            )}
             {shown && <div className="night-members">{who}</div>}
           </li>
         )
@@ -136,9 +155,9 @@ function phaseNote({ phase, games, deadline }: NightView): string {
 }
 
 /**
- * L'onglet « Scores » d'un jour de deck choisi sur la frise. Les soirs de confrontation, les picks de l'équipe puis ceux
- * de l'équipe adverse, chacun avec son total (les membres qui ont pické le même joueur sont regroupés : « 47 × 3 ») ;
- * dessous, et seul les autres soirs, les meilleurs scores TTFL. En direct dès la fermeture du deck.
+ * L'onglet « Scores » d'un jour de deck choisi sur la frise : les picks de l'équipe et leur total (les membres qui ont
+ * pické le même joueur sont regroupés : « 47 × 3 »), les soirs de confrontation ceux de l'équipe adverse, puis les
+ * meilleurs scores TTFL. En direct dès la fermeture du deck.
  */
 export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }: Props) {
   const today = useToday()
@@ -150,10 +169,10 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
 
   const live = view?.phase === 'before' || view?.phase === 'live'
   const played = view && view.games.length > 0 && view.phase !== 'upcoming' ? view : undefined
-  // Sans confrontation, seuls les meilleurs scores sont affichés.
-  const versus = !!played?.rival && (inTeam || played.groups.length > 0)
+  const ours = !!played && (inTeam || played.groups.length > 0)
+  const versus = ours && !!played.rival
   const ourName = teamName ?? 'Mon équipe'
-  const waiting = live && inTeam && !!view.rival && (view.groups.length === 0 || view.missing.length > 0)
+  const waiting = live && inTeam && (view.groups.length === 0 || view.missing.length > 0)
 
   // Le relevé des picks peut arriver pendant la nuit (après la fermeture du deck) : on relit l'équipe de temps en temps.
   const refresh = useRef(onRefresh)
@@ -191,9 +210,9 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
 
     return (
       <div className="card night">
-        {versus && rival && (
+        {ours && (
           <>
-            <TeamTitle name={ourName} color={SIXERS_COLOR} />
+            <TeamTitle name={versus ? ourName : 'Picks de l’équipe'} color={SIXERS_COLOR} />
             {groups.length === 0 ? (
               <p className="night-foot">
                 {live
@@ -204,7 +223,7 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
               </p>
             ) : (
               <>
-                <PickList groups={groups} open={open} onToggle={setOpen} prefix="nous" over={over} />
+                <PickList groups={groups} open={open} onToggle={setOpen} prefix="nous" over={over} named={!versus} />
                 <Total label={`Total ${teamName ?? ''}`.trim()} groups={groups} />
                 {missing.length > 0 && (
                   <p className="night-foot">
@@ -214,13 +233,14 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
               </>
             )}
 
-            {opponent ? (
+            {rival && opponent ? (
               <>
                 <TeamTitle name={opponent.name} color={franchiseColor(rival.abbr)} />
                 <PickList groups={opponent.groups} open={open} onToggle={setOpen} prefix="adv" over={over} />
                 <Total label={`Total ${opponent.name}`} groups={opponent.groups} />
               </>
             ) : (
+              rival &&
               inTeam && (
                 <>
                   <TeamTitle name={`Équipe adverse (${rival.name})`} color={franchiseColor(rival.abbr)} />
