@@ -4,6 +4,7 @@ import { avgFormat } from '../lib/format'
 import { matchupLabel, matchupSymbol, matchupTime, matchupWhen } from '../lib/matchups'
 import { type Option, type PlanDay } from '../lib/plan'
 import { playerKey } from '../lib/ttfl'
+import { PlayerPhoto } from './PlayerPhoto'
 import { PrepickBadge } from './PrepickBadge'
 import { injuryBadge } from './PlayerRow'
 
@@ -63,6 +64,7 @@ export function PrepickSheet({ date, today, options, plan, onChoose, onClose }: 
                 }}
               >
                 <span className="advice-rank">{rank}</span>
+                <PlayerPhoto id={candidate.id} />
                 <span className="player-id">
                   <span className="player-name">
                     <strong>{candidate.name}</strong>

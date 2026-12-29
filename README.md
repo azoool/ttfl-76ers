@@ -60,6 +60,10 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   (identiques aux scores officiels : 50 joueurs sur 50 vérifiés le 2026-12-09), relus chaque minute tant qu'un match
   n'est pas fini et si la page est visible (≈ 45 Ko par match commencé à chaque fois, pour le classement). Seuls les
   picks déjà relevés dans l'équipe s'affichent (45 derniers jours pour l'équipe) : voir « Relevé automatique ».
+- **Photos des joueurs** : à côté de chaque nom dans Disponibles, Conseils, Prépicks et Scores (avec le logo de l'équipe
+  dans le coin pour Scores). Ce sont les portraits officiels NBA servis par ESPN, trouvés avec l'identifiant ESPN du
+  joueur (`src/lib/photo.ts`), environ 17 Ko chacun et chargés seulement quand ils approchent de l'écran. Une silhouette
+  remplace les photos qui manquent (3 joueurs sur 529 le 2026-12-29).
 - **Importer** : on colle le tableau `?tpl=historique` de TTFL ; le parseur reconnaît chaque pick et vérifie le score avec la formule TTFL.
 - **Installer** : parcours adapté à l'appareil (bouton d'installation Android, guide en 3 étapes sur iPhone,
   aide si le lien est ouvert dans WhatsApp/Instagram), QR code et bouton Partager.

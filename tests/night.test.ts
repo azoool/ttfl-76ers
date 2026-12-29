@@ -187,7 +187,7 @@ describe('bestScores', () => {
 
 describe('groupPicks', () => {
   const games = [game('1', BOS, ATL, '2026-12-11T00:30:00Z', 'in'), game('2', SAS, MEM, '2026-12-11T01:30:00Z')]
-  const teamOf = rosterIndex([
+  const roster = rosterIndex([
     { name: 'Jayson Tatum', team: 'BOS', teamId: '2' },
     { name: 'Jalen Johnson', team: 'ATL', teamId: '1' },
     { name: 'Victor Wembanyama', team: 'SAS', teamId: '24' },
@@ -213,7 +213,7 @@ describe('groupPicks', () => {
     const groups = groupPicks(
       [pick('Alice', 'Jayson Tatum'), pick('Bob', 'jayson tatum'), pick('Chloé', 'Jayson Tatum')],
       games,
-      teamOf,
+      roster,
       boxes,
     )
     expect(groups).toHaveLength(1)
@@ -227,7 +227,7 @@ describe('groupPicks', () => {
     const groups = groupPicks(
       [pick('A', 'Victor Wembanyama'), pick('B', 'Jalen Johnson'), pick('C', 'Jayson Tatum')],
       games,
-      teamOf,
+      roster,
       boxes,
     )
     expect(groups.map((g) => g.player)).toEqual(['Jayson Tatum', 'Jalen Johnson', 'Victor Wembanyama'])
@@ -236,26 +236,37 @@ describe('groupPicks', () => {
 
   it('à score égal : le plus choisi d’abord', () => {
     const tie = new Map([['1', [line('Jayson Tatum', '2', 10), line('Jalen Johnson', '1', 10)]]])
-    const groups = groupPicks([pick('A', 'Jalen Johnson'), pick('B', 'Jayson Tatum'), pick('C', 'Jayson Tatum')], games, teamOf, tie)
+    const groups = groupPicks([pick('A', 'Jalen Johnson'), pick('B', 'Jayson Tatum'), pick('C', 'Jayson Tatum')], games, roster, tie)
     expect(groups.map((g) => g.player)).toEqual(['Jayson Tatum', 'Jalen Johnson'])
   })
 
   it('garde le score officiel relevé quand le box score manque, une fois le match fini', () => {
     const over = [games[0], game('2', SAS, MEM, '2026-12-11T01:30:00Z', 'post')]
-    const groups = groupPicks([pick('A', 'Victor Wembanyama', { officialScore: 53 })], over, teamOf, new Map())
+    const groups = groupPicks([pick('A', 'Victor Wembanyama', { officialScore: 53 })], over, roster, new Map())
     expect(groups[0].score).toBe(53)
   })
 
   it('ignore le « 0 » que TTFL affiche avant ou pendant le match', () => {
     for (const state of ['pre', 'in'] as const) {
       const notOver = [games[0], game('2', SAS, MEM, '2026-12-11T01:30:00Z', state)]
-      const groups = groupPicks([pick('A', 'Victor Wembanyama', { officialScore: 0 })], notOver, teamOf, new Map())
+      const groups = groupPicks([pick('A', 'Victor Wembanyama', { officialScore: 0 })], notOver, roster, new Map())
       expect(groups[0].score).toBeUndefined()
     }
   })
 
+  it('retrouve l’identifiant du joueur (pour sa photo) dans l’effectif, sinon dans le box score', () => {
+    const known = rosterIndex([{ id: '5104157', name: 'Victor Wembanyama', team: 'SAS', teamId: '24' }])
+    const box = new Map([['1', [{ ...line('Jayson Tatum', '2', 47), id: '4065648' }]]])
+    const groups = groupPicks([pick('A', 'Jayson Tatum'), pick('B', 'victor wembanyama'), pick('C', 'Inconnu')], games, known, box)
+    expect(groups.map((g) => [g.player, g.playerId])).toEqual([
+      ['Jayson Tatum', '4065648'],
+      ['Inconnu', undefined],
+      ['victor wembanyama', '5104157'],
+    ])
+  })
+
   it('signale le bonus x2 de chaque membre', () => {
-    const groups = groupPicks([pick('A', 'Jayson Tatum'), pick('B', 'Jayson Tatum', { x2: true })], games, teamOf, boxes)
+    const groups = groupPicks([pick('A', 'Jayson Tatum'), pick('B', 'Jayson Tatum', { x2: true })], games, roster, boxes)
     expect(groups[0].members.map((m) => m.x2)).toEqual([false, true])
   })
 })
