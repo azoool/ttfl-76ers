@@ -163,10 +163,10 @@ export function nightPicks(members: MemberWithPicks[], date: string): NightPick[
   return out
 }
 
-/** Équipe (id ESPN) de chaque joueur, d'après les effectifs. */
-export function rosterIndex(candidates: Candidate[]): Map<string, string> {
-  const index = new Map<string, string>()
-  for (const c of candidates) if (c.teamId) index.set(playerKey(c.name), c.teamId)
+/** Les joueurs des effectifs, par nom : un pick ne donne que le nom, sans équipe ni identifiant ESPN. */
+export function rosterIndex(candidates: Candidate[]): Map<string, Candidate> {
+  const index = new Map<string, Candidate>()
+  for (const c of candidates) if (c.teamId) index.set(playerKey(c.name), c)
   return index
 }
 
@@ -197,6 +197,8 @@ export interface PickGroup {
   key: string
   /** nom tel qu'écrit dans le pick du premier membre */
   player: string
+  /** identifiant ESPN, pour la photo */
+  playerId?: string
   members: { id: string; name: string; x2: boolean }[]
   game?: Game
   /** équipe du joueur dans ce match */
@@ -216,7 +218,7 @@ export interface PickGroup {
 export function groupPicks(
   picks: NightPick[],
   games: Game[],
-  teamOf: Map<string, string>,
+  roster: Map<string, Candidate>,
   boxes: Map<string, PlayerLine[]>,
 ): PickGroup[] {
   const lineIndex = new Map<string, Map<string, PlayerLine>>()
@@ -227,7 +229,8 @@ export function groupPicks(
     const key = playerKey(p.player)
     let g = groups.get(key)
     if (!g) {
-      const teamId = teamOf.get(key)
+      const known = roster.get(key)
+      const teamId = known?.teamId
       const game = gameOfTeam(games, teamId)
       const line = game ? lineIndex.get(game.id)?.get(key) : [...lineIndex.values()].map((m) => m.get(key)).find(Boolean)
       // équipe inconnue des effectifs : le box score la donne
@@ -237,6 +240,7 @@ export function groupPicks(
       g = {
         key,
         player: p.player,
+        playerId: known?.id ?? line?.id,
         members: [],
         game: shownGame,
         team,

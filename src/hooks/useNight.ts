@@ -81,7 +81,7 @@ async function load(date: string, members: NightMember[], now: Date, loadOpponen
   const oppMembers = (opp?.picks ?? []).map((p) => ({ id: `adv:${p.member}`, name: p.member, picks: [{ date, player: p.player, x2: p.x2 }] }))
   const oppPicks = nightPicks(oppMembers, date)
 
-  // Les effectifs ne servent qu'à situer les joueurs pickés (heure de leur match, logo).
+  // Les effectifs ne servent qu'à situer les joueurs pickés (heure de leur match, logo, photo).
   const teams = new Map<string, TeamRef>()
   if (picks.length > 0 || oppPicks.length > 0) {
     for (const g of games) {
@@ -91,7 +91,7 @@ async function load(date: string, members: NightMember[], now: Date, loadOpponen
   }
   // Un effectif illisible n'empêche pas d'afficher les scores : le box score donne aussi l'équipe de chacun.
   const rosters = await Promise.allSettled([...teams.values()].map(fetchRoster))
-  const teamOf = rosterIndex(rosters.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
+  const roster = rosterIndex(rosters.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
 
   // Le classement des meilleurs scores demande les box scores de tous les matchs commencés.
   const boxes = new Map<string, PlayerLine[]>()
@@ -106,11 +106,11 @@ async function load(date: string, members: NightMember[], now: Date, loadOpponen
   return {
     ...base,
     phase: nightPhase(games, now),
-    groups: groupPicks(picks, games, teamOf, boxes),
+    groups: groupPicks(picks, games, roster, boxes),
     missing: membersWithoutPick(members, picks),
     leaders: bestScores(boxes, games),
     unread: started.length - boxes.size,
-    opponent: opp ? { name: opp.opponent, groups: groupPicks(oppPicks, games, teamOf, boxes) } : null,
+    opponent: opp ? { name: opp.opponent, groups: groupPicks(oppPicks, games, roster, boxes) } : null,
   }
 }
 

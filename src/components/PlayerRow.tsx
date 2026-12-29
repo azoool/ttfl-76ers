@@ -6,6 +6,7 @@ import { avgFormat, plural } from '../lib/format'
 import type { RankedRow } from '../lib/groups'
 import { matchupLabel, matchupSymbol, matchupTime, type Opponent } from '../lib/matchups'
 import { Icon } from './Icon'
+import { PlayerPhoto } from './PlayerPhoto'
 
 export function injuryBadge(status: string): { label: string; cls: string } {
   const s = status.toLowerCase()
@@ -107,6 +108,7 @@ export function PlayerRow({ ranked: { row: r, stat }, active, favorite, onToggle
       >
         <Icon name="etoile" filled={favorite} />
       </button>
+      <PlayerPhoto id={id} />
       <div className="player-id">
         <div className="player-name">
           <strong>{name}</strong>

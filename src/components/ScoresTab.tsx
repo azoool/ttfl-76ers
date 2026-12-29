@@ -8,6 +8,7 @@ import { franchiseColor, SIXERS_COLOR } from '../lib/franchises'
 import { compactClock, gamesSummary, isIdle, matchup, shortName, teamTotal, type PickGroup, type ScoreLine } from '../lib/night'
 import { WINDOW_DAYS } from '../lib/sync'
 import { DuelStrip } from './DuelStrip'
+import { PlayerPhoto } from './PlayerPhoto'
 
 interface Props {
   members: { id: string; name: string; picks: { date: string; player: string; score?: number | null; x2?: boolean }[] }[]
@@ -35,12 +36,13 @@ function status(game: PickGroup['game'], idle: boolean, over: boolean): { text: 
   return { text: idle ? 'Pas joué' : over ? '' : 'Terminé', live: false }
 }
 
-const Logo = ({ team }: { team?: PickGroup['team'] }) =>
-  team?.logo ? (
-    <img className="night-logo" src={team.logo} alt={team.abbr} width={18} height={18} />
-  ) : (
-    <span aria-hidden="true" />
-  )
+/** La photo du joueur, avec le logo de son équipe dans le coin. */
+const Face = ({ id, team }: { id?: string; team?: PickGroup['team'] }) => (
+  <span className="night-face">
+    <PlayerPhoto id={id} />
+    {team?.logo && <img className="night-logo" src={team.logo} alt={team.abbr} width={16} height={16} />}
+  </span>
+)
 
 /** L'adversaire et le score du match, à côté du nom du joueur. */
 function Match({ game, team }: { game: PickGroup['game']; team: PickGroup['team'] }) {
@@ -74,7 +76,7 @@ function PickList({ groups, open, onToggle, prefix, over, named }: PickListProps
         const who = g.members.map((m) => m.name).join(', ')
         const cells = (
           <>
-            <Logo team={g.team} />
+            <Face id={g.playerId} team={g.team} />
             <span className="night-name">{shortName(g.player)}</span>
             <Match game={g.game} team={g.team} />
             <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>
@@ -120,7 +122,7 @@ function Leaders({ leaders, over }: { leaders: ScoreLine[]; over: boolean }) {
             <li key={line.id}>
               <div className="night-row leader-row">
                 <span className="leader-rank">{i + 1}</span>
-                <Logo team={team} />
+                <Face id={line.id} team={team} />
                 <span className="night-name">{shortName(line.name)}</span>
                 <Match game={game} team={team} />
                 <span className={`night-status${st?.live ? ' live' : ''}`}>{st?.text}</span>

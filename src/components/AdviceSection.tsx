@@ -7,6 +7,7 @@ import { averageMinutes, formAverage, gamesWithout, type GameLine } from '../lib
 import { favoriteKey } from '../lib/favorites'
 import { avgFormat, plural } from '../lib/format'
 import { matchupLabel, matchupSymbol, matchupTime, matchupWhen } from '../lib/matchups'
+import { rosterIndex } from '../lib/night'
 import {
   BACK_TO_BACK,
   createPlanner,
@@ -25,7 +26,9 @@ import {
 import { loadPrepicks, removePrepicks, savePrepicks, setPrepick, type Prepicks } from '../lib/prepicks'
 import type { StatsIndex } from '../lib/seasonStats'
 import { friendlyError } from '../lib/team'
+import { playerKey } from '../lib/ttfl'
 import { Icon } from './Icon'
+import { PlayerPhoto } from './PlayerPhoto'
 import { injuryBadge } from './PlayerRow'
 import { PrepickBadge } from './PrepickBadge'
 import { PrepickSheet } from './PrepickSheet'
@@ -162,6 +165,10 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay, 
   const options = useMemo(() => planner?.options(date) ?? [], [planner, date])
   const blocked = useMemo(() => planner?.blocked(date) ?? [], [planner, date])
 
+  // D'un pick déjà fait, on ne connaît que le nom : l'effectif donne l'identifiant, pour la photo.
+  const roster = useMemo(() => rosterIndex(load.status === 'ok' ? load.data.candidates : []), [load])
+  const photoId = (d: PlanDay) => d.pick?.player.candidate.id ?? roster.get(playerKey(plannedName(d) ?? ''))?.id
+
   const shown = longList ? LONG_LIST : SHORT_LIST
   const rising = options
     .map((option, i) => ({ option, rank: i + 1 }))
@@ -230,7 +237,7 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay, 
       {planner && (
         <>
           {view === 'day' && day && (
-            <BestPick day={day} plan={plan} options={options} mine={mine} onChange={() => setChoosing(date)} onReset={() => backToAdvice(date)} />
+            <BestPick day={day} photo={photoId(day)} plan={plan} options={options} mine={mine} onChange={() => setChoosing(date)} onReset={() => backToAdvice(date)} />
           )}
           {move && (
             <div ref={notice} className="move-wrap">
@@ -290,6 +297,7 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay, 
                   <PlanRow
                     key={d.date}
                     day={d}
+                    photo={photoId(d)}
                     onChange={mine && !d.picked ? () => setChoosing(d.date) : undefined}
                     onSelect={() => {
                       onSelectDay(d.date)
@@ -358,6 +366,8 @@ function keptFor(plan: PlanDay[], o: Option, date: string): string | undefined {
 
 interface BestPickProps {
   day: PlanDay
+  /** identifiant ESPN du joueur prévu */
+  photo?: string
   plan: PlanDay[]
   options: Option[]
   /** la personne qui regarde est celle qui picke : elle peut changer son prépick */
@@ -366,10 +376,11 @@ interface BestPickProps {
   onReset: () => void
 }
 
-function BestPick({ day, plan, options, mine, onChange, onReset }: BestPickProps) {
+function BestPick({ day, photo, plan, options, mine, onChange, onReset }: BestPickProps) {
   if (day.picked) {
     return (
       <div className="best">
+        <PlayerPhoto id={photo} large />
         <span className="best-label">{mine ? 'Ton pick' : 'Pick déjà fait'}</span>
         <strong className="best-name">{day.picked}</strong>
       </div>
@@ -391,6 +402,7 @@ function BestPick({ day, plan, options, mine, onChange, onReset }: BestPickProps
   if (!best && day.chosen) {
     return (
       <div className="best">
+        <PlayerPhoto id={photo} large />
         <span className="best-label">Ton prépick, choisi par toi</span>
         <strong className="best-name">{day.chosen.name}</strong>
         <p>{day.chosen.problem === 'absent' ? 'Il est annoncé absent' : 'Il n’a pas de match ce soir-là'}&nbsp;: choisis un autre joueur ou reviens au conseil.</p>
@@ -412,6 +424,7 @@ function BestPick({ day, plan, options, mine, onChange, onReset }: BestPickProps
   const injury = candidate.injury && injuryBadge(candidate.injury.status)
   return (
     <div className="best">
+      <PlayerPhoto id={photo} large />
       <span className="best-label">{day.chosen ? 'Ton prépick, choisi par toi' : mine ? 'Ton prépick, conseillé' : 'Le pick conseillé'}</span>
       <strong className="best-name">{candidate.name}</strong>
       <strong className="best-avg">
@@ -475,6 +488,7 @@ function OptionRow({ rank, option, plan, date, goal, onChoose }: OptionRowProps)
     <li>
       <button type="button" className="advice-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="advice-rank">{rank}</span>
+        <PlayerPhoto id={candidate.id} />
         <span className="player-id">
           <span className="player-name">
             <strong>{candidate.name}</strong>
@@ -635,7 +649,7 @@ function Averages({ plan }: { plan: PlanDay[] }) {
   )
 }
 
-function PlanRow({ day, onSelect, onChange }: { day: PlanDay; onSelect: () => void; onChange?: () => void }) {
+function PlanRow({ day, photo, onSelect, onChange }: { day: PlanDay; photo?: string; onSelect: () => void; onChange?: () => void }) {
   const o = day.pick
   return (
     <li className="plan-item">
@@ -651,6 +665,7 @@ function PlanRow({ day, onSelect, onChange }: { day: PlanDay; onSelect: () => vo
             </small>
           )}
         </span>
+        <PlayerPhoto id={photo} />
         <span className="player-id">
           <strong>{plannedName(day) ?? 'Personne à conseiller'}</strong>
           <small>
