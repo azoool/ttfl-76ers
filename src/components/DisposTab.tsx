@@ -133,7 +133,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
     () => new Map(load.status === 'ok' ? load.night.teams.map((t) => [t.id, t.abbr] as const) : []),
     [load],
   )
-  // Adversaire du jour de chaque équipe (« vs » à domicile, « @ » à l'extérieur), affiché dans la case des favoris et sous le nom de l'équipe.
+  // Adversaire du jour de chaque équipe (« vs » à domicile, « @ » à l'extérieur), affiché dans la case des favoris et à côté du nom de l'équipe.
   const opponents = useMemo(() => opponentsByTeam(load.status === 'ok' ? load.night.games : []), [load])
   // Favoris disponibles / indisponibles pour les membres comptés (par défaut : moi).
   const { free: favFree, blocked: favBlocked } = useMemo(() => splitByAvailability(favRows), [favRows])
@@ -410,7 +410,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                         <span className="tonight" title={matchupLabel(opponent)}>
                           <span className="vs">{matchupSymbol(opponent)}</span>
                           {opponent.team.logo ? (
-                            <img className="opp-logo" src={opponent.team.logo} alt={opponent.team.name} width={20} height={20} loading="lazy" />
+                            <img className="opp-logo" src={opponent.team.logo} alt={opponent.team.name} width={18} height={18} loading="lazy" />
                           ) : null}
                           <strong>{opponent.team.abbr}</strong>
                         </span>

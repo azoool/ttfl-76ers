@@ -912,14 +912,27 @@ div.leader-row {
 .team:not(.fav) .team-head[aria-expanded='true']:focus-visible {
   outline-color: #fff;
 }
-.team-id,
-.team.fav .team-name {
+/* Nom, puis adversaire du jour sur la même ligne ; il passe dessous quand l'écran est trop étroit, sans agrandir la case. */
+.team-id {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  line-height: 1.15;
+}
+.team-id .team-name {
+  flex: none;
+  max-width: 100%;
+}
+.team-id .opp-logo {
+  width: 18px;
+  height: 18px;
 }
 .team-name {
-  display: block;
-  line-height: 1.25;
+  flex: 1;
+  min-width: 0;
   font-size: 1.1rem;
   font-weight: 700;
   font-stretch: 86%;
