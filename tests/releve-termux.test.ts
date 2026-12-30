@@ -1150,7 +1150,7 @@ describe('classements', () => {
     const { w, pass, get } = world()
     await pass(paris('15:00'))
     await pass(paris('15:15'))
-    expect(w.sent).toHaveLength(1)
+    expect(w.sent.map((s) => s.p_date)).toEqual([D, '2026-12-08']) // le jour, puis la veille reconstituée
     expect(get().rankings.finished).toBe(true)
   })
 
@@ -1397,6 +1397,46 @@ describe('classements', () => {
       expect(w.sent.every((s) => s.p_members.length === 2 && s.p_franchises.length === 0)).toBe(true)
       expect(notes.filter((n) => n.title === 'Ligue des Franchises')).toHaveLength(1)
     })
+  })
+
+  it('reconstitue la veille avec les évolutions de TTFL', () => {
+    const li = (n: string, rank: number, total: string, last: string, delta: string) =>
+      `<li class="member-item" data-sort-classement="${rank}"><span class="rk-name"><a href="#">${n}</a></span><span class="rk-total">${total} pts</span><span class="rk-lastpick">${last}</span>${delta}</li>`
+    const d = (t: string) => `<span class="rk-delta">${t}</span>`
+    const page = (extra = '') =>
+      parseHTML(`<div id="ranking-global">${li('A', 2, '2 846', 'X (68*2=136 pts)', d('+25'))}${li('B', 164, '2 665', 'Y (11 pts)', d('-71'))}${li('C', 900, '2 000', 'Z (40 pts)', d('='))}${extra}</div><div id="ranking-month">${li('A', 1, '9', '', '')}</div>`).document
+    expect(termux.readPreviousMembers(page())).toEqual([
+      { name: 'A', rank: 27, points: 2710 },
+      { name: 'B', rank: 93, points: 2654 },
+      { name: 'C', rank: 900, points: 1960 },
+    ])
+    expect(termux.readPreviousMembers(page(li('D', 5, '1', '', '')))).toEqual([]) // évolution absente : rien d'inventé
+    expect(termux.lastPickPoints(page())).toEqual({ shown: 187, base: 119 })
+  })
+
+  it('premier jour : la veille est envoyée une seule fois, même si le relevé du jour était déjà fini', async () => {
+    const { w, pass, set, get } = world()
+    const today = known(D, 10).rankings // relevé fini avec une version d'avant
+    set({ rankings: { ...today, over: true } })
+    await pass(paris('12:45'))
+    const eve = w.sent.filter((s) => s.p_date === '2026-12-08')
+    expect(eve).toHaveLength(1)
+    expect(eve[0].p_members[0]).toMatchObject({ name: 'Alice', rank: 1192 })
+    expect(get().rankings).toMatchObject({ seeded: true })
+    await pass(paris('13:00'))
+    const n = w.pages.length
+    await pass(paris('13:15'))
+    expect(w.pages).toHaveLength(n)
+    expect(w.sent.filter((s) => s.p_date === '2026-12-08')).toHaveLength(1)
+  })
+
+  it('relevé fait la veille : rien à reconstituer', async () => {
+    const { w, pass, set } = world()
+    set(known())
+    w.nights = 11
+    await pass(paris('07:30'))
+    await pass(paris('07:45'))
+    expect(w.sent.map((s) => s.p_date)).toEqual([D])
   })
 
   it('la tâche planifiée relève aussi les classements', async () => {
