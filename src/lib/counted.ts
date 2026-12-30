@@ -7,12 +7,12 @@ export interface Countable {
   me?: boolean
 }
 
-/** `scope` (équipe + identité sur l'appareil, ou « local ») → identifiants des membres comptés. */
+/** `scope` (équipe + identité sur l'appareil) → identifiants des membres comptés. */
 export type CountedStore = Record<string, string[]>
 
 const STORAGE_KEY = 'ttfl76.counted.v1'
 
-/** Par défaut : soi seul quand on sait qui on est, sinon tout le monde (historiques importés sur l'appareil). */
+/** Par défaut : soi seul quand on sait qui on est, sinon tout le monde. */
 export function defaultCounted(members: Countable[]): string[] {
   const me = members.find((m) => m.me)
   return me ? [me.id] : members.map((m) => m.id)

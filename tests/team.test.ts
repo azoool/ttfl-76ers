@@ -1,43 +1,62 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildMembers,
-  classifyPreviewError,
   describeWhen,
   friendlyError,
   inviteUrl,
   isMissingFunction,
   isMissingTable,
-  normalizeCode,
+  isUnknownCode,
   parseRoute,
-  splitPreviewMembers,
+  readInvite,
+  TABS,
 } from '../src/lib/team'
 
 describe('parseRoute', () => {
   it('lit les onglets', () => {
     expect(parseRoute('#/dispos')).toEqual({ tab: 'dispos' })
-    expect(parseRoute('#/equipe')).toEqual({ tab: 'equipe' })
-    expect(parseRoute('#/installer')).toEqual({ tab: 'installer' })
+    expect(parseRoute('#/scores')).toEqual({ tab: 'scores' })
     expect(parseRoute('#/classement')).toEqual({ tab: 'classement' })
   })
   it('retombe sur Disponibles pour une adresse inconnue ou vide', () => {
     expect(parseRoute('')).toEqual({ tab: 'dispos' })
     expect(parseRoute('#/nimporte')).toEqual({ tab: 'dispos' })
   })
-  it('ouvre l’onglet Équipe avec le code d’un lien d’invitation', () => {
-    expect(parseRoute('#/join/abcd2345')).toEqual({ tab: 'equipe', joinCode: 'ABCD2345' })
-    expect(parseRoute('#/join/ABCD2345/')).toEqual({ tab: 'equipe', joinCode: 'ABCD2345' })
+  it('ouvre les réglages, qui ne sont pas dans le menu', () => {
+    expect(parseRoute('#/reglages')).toEqual({ tab: 'reglages' })
+    expect(TABS.map((t) => t.id)).toEqual(['dispos', 'scores', 'classement'])
+  })
+  it('les anciennes pages Importer, Équipe et Installer ramènent à Disponibles', () => {
+    for (const old of ['import', 'equipe', 'installer']) expect(parseRoute(`#/${old}`)).toEqual({ tab: 'dispos' })
+  })
+  it('lit le code d’un lien d’équipe', () => {
+    expect(parseRoute('#/join/abcd2345')).toEqual({ tab: 'dispos', joinCode: 'ABCD2345' })
+    expect(parseRoute('#/join/ABCD2345/')).toEqual({ tab: 'dispos', joinCode: 'ABCD2345' })
     expect(parseRoute('#/join/')).toEqual({ tab: 'dispos' })
     expect(parseRoute('#/join/../../x')).toEqual({ tab: 'dispos' })
   })
 })
 
-describe('inviteUrl / normalizeCode', () => {
+describe('inviteUrl / readInvite', () => {
   it('remplace l’éventuel # courant par le lien d’invitation', () => {
     expect(inviteUrl('https://x.github.io/ttfl-76ers/#/equipe', 'ABCD2345')).toBe('https://x.github.io/ttfl-76ers/#/join/ABCD2345')
     expect(inviteUrl('https://x.github.io/ttfl-76ers/', 'ABCD2345')).toBe('https://x.github.io/ttfl-76ers/#/join/ABCD2345')
   })
-  it('nettoie un code saisi à la main', () => {
-    expect(normalizeCode(' abcd-2345 ')).toBe('ABCD2345')
+  it('retrouve le code dans un lien collé, même au milieu d’un message', () => {
+    expect(readInvite('https://x.github.io/ttfl-76ers/#/join/ABCD2345')).toBe('ABCD2345')
+    expect(readInvite('  Rejoins l’équipe : https://x.github.io/ttfl-76ers/#/join/abcd2345 à ce soir ')).toBe('ABCD2345')
+  })
+  it('accepte un code tapé à la main, avec ou sans tiret', () => {
+    expect(readInvite(' abcd-2345 ')).toBe('ABCD2345')
+    expect(readInvite('ABCD 2345')).toBe('ABCD2345')
+  })
+  it('ne prend pas un code incomplet, un autre lien ou une phrase pour un code', () => {
+    expect(readInvite('ABCD234')).toBeUndefined()
+    expect(readInvite('https://abc')).toBeUndefined()
+    expect(readInvite('https://x.github.io/ttfl-76ers/')).toBeUndefined()
+    expect(readInvite('https://x.github.io/ttfl-76ers/#/join/ABCD')).toBeUndefined()
+    expect(readInvite('coucou les amis')).toBeUndefined()
+    expect(readInvite('')).toBeUndefined()
   })
 })
 
@@ -87,37 +106,12 @@ describe('friendlyError', () => {
   })
 })
 
-describe('splitPreviewMembers', () => {
-  it('sépare les membres pas encore inscrits de ceux déjà liés à un appareil, chacun par ordre alphabétique', () => {
-    const members = [
-      { name: 'Zoé', claimed: true },
-      { name: 'émilie', claimed: false },
-      { name: 'Bastien', claimed: false },
-      { name: 'alex', claimed: true },
-    ]
-    expect(splitPreviewMembers(members)).toEqual({ fresh: ['Bastien', 'émilie'], claimed: ['alex', 'Zoé'] })
-  })
-
-  it('gère une équipe vide', () => {
-    expect(splitPreviewMembers([])).toEqual({ fresh: [], claimed: [] })
-  })
-})
-
-describe('classifyPreviewError', () => {
-  it('reconnaît un code d’invitation inconnu', () => {
-    expect(classifyPreviewError({ code: 'P0002', message: 'Code d\'invitation inconnu' })).toBe('unknown-code')
-    expect(classifyPreviewError(new Error('Code d\'invitation inconnu'))).toBe('unknown-code')
-  })
-
-  it('reconnaît une fonction d’aperçu pas encore installée dans Supabase', () => {
-    expect(
-      classifyPreviewError({ code: 'PGRST202', message: 'Could not find the function public.preview_team(p_code) in the schema cache' }),
-    ).toBe('unavailable')
-  })
-
-  it('classe le reste (réseau, serveur…) à part', () => {
-    expect(classifyPreviewError(new TypeError('Failed to fetch'))).toBe('other')
-    expect(classifyPreviewError({ code: '500', message: 'boom' })).toBe('other')
+describe('isUnknownCode', () => {
+  it('reconnaît un code d’équipe inconnu, pas une panne', () => {
+    expect(isUnknownCode({ code: 'P0002', message: 'x' })).toBe(true)
+    expect(isUnknownCode(new Error("Code d'invitation inconnu"))).toBe(true)
+    expect(isUnknownCode(new TypeError('Failed to fetch'))).toBe(false)
+    expect(isUnknownCode({ code: '500', message: 'boom' })).toBe(false)
   })
 })
 

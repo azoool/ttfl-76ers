@@ -73,19 +73,20 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   dans le coin pour Scores). Ce sont les portraits officiels NBA servis par ESPN, trouvés avec l'identifiant ESPN du
   joueur (`src/lib/photo.ts`), environ 17 Ko chacun et chargés seulement quand ils approchent de l'écran. Une silhouette
   remplace les photos qui manquent (3 joueurs sur 529 le 2026-12-29).
-- **Importer** : on colle le tableau `?tpl=historique` de TTFL ; le parseur reconnaît chaque pick et vérifie le score avec la formule TTFL.
-- **Installer** : parcours adapté à l'appareil (bouton d'installation Android, guide en 3 étapes sur iPhone,
-  aide si le lien est ouvert dans WhatsApp/Instagram), QR code et bouton Partager.
+- **Première page** (`src/components/Welcome.tsx`) : le lien d'équipe (`#/join/CODE`) ouvre la liste des joueurs, on touche son
+  nom et l'appli s'en souvient sur l'appareil. Sans ce lien, elle le demande une fois (on peut coller le lien ou taper le code) :
+  le site et ce dépôt sont publics, donc les pseudos ne s'affichent qu'à ceux qui ont le lien. Un joueur n'est lié qu'à un
+  appareil à la fois : le reprendre ailleurs demande une confirmation, et le premier appareil redemande alors qui on est. Sur
+  iPhone, l'appli installée ne partage pas sa mémoire avec Safari : elle redemande le lien une fois.
+- **Réglages** (`src/components/SettingsTab.tsx`), ouverts en touchant son pseudo en haut de l'écran : changer de joueur, voir les
+  membres, partager ou changer le lien d'équipe, installer l'appli (bouton sur Android, étapes sur iPhone, QR code sur
+  ordinateur ; même aide dans la bannière des autres pages), relevé automatique, quitter en supprimant ses picks.
+  Les données de l'équipe sont dans Supabase, voir [supabase/README.md](supabase/README.md).
 
-- **Équipe** : créer ou rejoindre une équipe avec un code d'invitation (lien partageable `#/join/CODE` : on choisit son
-  nom dans la liste des membres, ou on saisit son pseudo si on n'y figure pas), voir les membres,
-  partager l'historique de chacun avec les téléphones de l'équipe (Supabase, voir [supabase/README.md](supabase/README.md)).
-  Sans Supabase configuré, les données restent sur l'appareil (localStorage).
-
-- **Relevé automatique des picks** (onglet Équipe) : un script ([`public/ttfl-releve.user.js`](public/ttfl-releve.user.js)),
+- **Relevé automatique des picks** (dans les réglages) : un script ([`public/ttfl-releve.user.js`](public/ttfl-releve.user.js)),
   installé avec Tampermonkey dans le navigateur d'**un seul** membre, relève chaque jour les picks de toute l'équipe et les
-  envoie à l'appli avec un **code de synchronisation** d'équipe (généré dans l'onglet Équipe). L'import à la main reste
-  possible. Fonctionnement :
+  envoie à l'appli avec un **code de synchronisation** d'équipe (généré dans les réglages). C'est la seule
+  source des picks : l'import à la main a été retiré. Fonctionnement :
   - au premier passage de la journée sur TTFL, le script lit, avec la session déjà ouverte du membre, la page « Mon équipe »,
     le profil de chaque coéquipier (ses 5 derniers picks), le profil du membre et son historique complet : une douzaine
     de pages, espacées de 0,6 s ;
@@ -95,7 +96,7 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   - les fonctions de lecture du script sont testées (`tests/releve.test.ts`), la base aussi (`tests/schema.test.ts`).
 - **Version téléphone Android (Termux)** : Chrome sur téléphone n'accepte pas les scripts. Le programme
   [`public/releve-termux.mjs`](public/releve-termux.mjs) fait le même relevé en arrière-plan dans l'application Termux,
-  avec une notification après chaque relevé (réussi ou non). Installation guidée dans l'onglet Équipe de l'appli.
+  avec une notification après chaque relevé (réussi ou non). Installation guidée dans les réglages de l'appli.
   - Il se connecte à TTFL avec les cookies « se souvenir de moi » du compte (`TTFLmail`, `TTFLhash`) : jamais de mot
     de passe, jamais de captcha contourné. Ils se copient en une fois depuis Chrome (un court texte
     `TTFLmail=…; TTFLhash=…`, sans les autres cookies : le guide de l'appli donne la ligne à utiliser). Ces cookies
@@ -172,7 +173,7 @@ de l'onglet Scores, volontairement serrées ; messages d'erreur annoncés (`role
 
 Pour prévisualiser un parcours d'installation depuis un ordinateur : ajouter `?platform=ios`
 (ou `ios-chrome`, `ios-inapp`, `android`, `android-firefox`, `android-inapp`, `desktop`, `installed`)
-avant le `#` de l'adresse, par exemple `http://127.0.0.1:5173/?platform=ios#/installer`.
+avant le `#` de l'adresse, par exemple `http://127.0.0.1:5173/?platform=ios#/reglages`.
 
 ## Mise en ligne (installation la plus simple pour les joueurs)
 
@@ -181,7 +182,8 @@ publie le dossier `dist/` sur GitHub Pages à chaque push sur `main` :
 
 1. Créer un dépôt GitHub et y pousser ce dossier.
 2. Dépôt → Settings → Pages → Source : **GitHub Actions**.
-3. Partager l'adresse `https://<compte>.github.io/<depot>/` (lien ou QR code depuis l'onglet « Installer »).
+3. Partager l'adresse `https://<compte>.github.io/<depot>/` avec le code de l'équipe (`#/join/CODE`) : c'est le lien
+   « Inviter un coéquipier » des réglages.
 
 ## Règles TTFL prises en compte
 
@@ -198,10 +200,9 @@ publie le dossier `dist/` sur GitHub Pages à chaque push sur `main` :
 ## Respect des CGU de TTFL
 
 TTFL n'a pas d'API publique et ses CGU réservent l'usage du site à un cadre personnel et récréatif.
-L'appli ne se connecte donc jamais à TTFL avec un identifiant, et aucun mot de passe TTFL n'est demandé ni stocké :
-l'historique peut être collé par chaque joueur lui-même.
+L'appli ne se connecte donc jamais à TTFL avec un identifiant, et aucun mot de passe TTFL n'est demandé ni stocké.
 
-Le relevé automatique est un cas à part : le script tourne dans le navigateur d'un membre, avec sa session, et ne lit que
+Le relevé automatique tourne en dehors de l'appli : le script tourne dans le navigateur d'un membre, avec sa session, et ne lit que
 des pages qu'il peut déjà consulter (une douzaine, une fois par jour), sans contourner la connexion ni la protection
 anti-robot. La version Termux va un cran plus loin : un programme se reconnecte seul avec les cookies « se souvenir de
 moi » du compte (jamais de mot de passe), et relit deux pages toutes les 15 min le matin jusqu'à la mise à jour des

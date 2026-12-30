@@ -12,13 +12,11 @@ import { PlayerPhoto } from './PlayerPhoto'
 
 interface Props {
   members: { id: string; name: string; picks: { date: string; player: string; score?: number | null; x2?: boolean }[] }[]
-  /** une équipe est liée : on explique l'absence de picks plutôt que de ne rien afficher */
-  inTeam: boolean
   /** relit les picks de l'équipe : appelé de temps en temps tant que des picks de la nuit manquent */
   onRefresh?: () => void
   /** nom de l'équipe, pour la ligne du total */
   teamName?: string
-  /** lit les picks de l'équipe adverse du jour (équipe liée seulement) */
+  /** lit les picks de l'équipe adverse du jour */
   loadOpponent?: OpponentLoader
 }
 
@@ -161,7 +159,7 @@ function phaseNote({ phase, games, deadline }: NightView): string {
  * pické le même joueur sont regroupés : « 47 × 3 »), les soirs de confrontation ceux de l'équipe adverse, puis les
  * meilleurs scores TTFL. En direct dès la fermeture du deck.
  */
-export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }: Props) {
+export function ScoresTab({ members, onRefresh, teamName, loadOpponent }: Props) {
   const today = useToday()
   const current = useCurrentNight()
   const [picked, setPicked] = useState<string>()
@@ -171,10 +169,9 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
 
   const live = view?.phase === 'before' || view?.phase === 'live'
   const played = view && view.games.length > 0 && view.phase !== 'upcoming' ? view : undefined
-  const ours = !!played && (inTeam || played.groups.length > 0)
-  const versus = ours && !!played.rival
+  const versus = !!played?.rival
   const ourName = teamName ?? 'Mon équipe'
-  const waiting = live && inTeam && (view.groups.length === 0 || view.missing.length > 0)
+  const waiting = live && (view.groups.length === 0 || view.missing.length > 0)
 
   // Le relevé des picks peut arriver pendant la nuit (après la fermeture du deck) : on relit l'équipe de temps en temps.
   const refresh = useRef(onRefresh)
@@ -212,47 +209,42 @@ export function ScoresTab({ members, inTeam, onRefresh, teamName, loadOpponent }
 
     return (
       <div className="card night">
-        {ours && (
+        <TeamTitle name={versus ? ourName : 'Picks de l’équipe'} color={SIXERS_COLOR} />
+        {groups.length === 0 ? (
+          <p className="night-foot">
+            {live
+              ? 'Les picks de cette nuit n’ont pas encore été relevés pour l’équipe.'
+              : daysBetween(view.date, today) > WINDOW_DAYS
+                ? `Les picks de l’équipe ne s’affichent que sur les ${WINDOW_DAYS} derniers jours.`
+                : 'Aucun pick relevé ce soir-là pour l’équipe.'}
+          </p>
+        ) : (
           <>
-            <TeamTitle name={versus ? ourName : 'Picks de l’équipe'} color={SIXERS_COLOR} />
-            {groups.length === 0 ? (
+            <PickList groups={groups} open={open} onToggle={setOpen} prefix="nous" over={over} named={!versus} />
+            <Total label={`Total ${teamName ?? ''}`.trim()} groups={groups} />
+            {missing.length > 0 && (
               <p className="night-foot">
-                {live
-                  ? 'Les picks de cette nuit n’ont pas encore été relevés pour l’équipe.'
-                  : daysBetween(view.date, today) > WINDOW_DAYS
-                    ? `Les picks de l’équipe ne s’affichent que sur les ${WINDOW_DAYS} derniers jours.`
-                    : 'Aucun pick relevé ce soir-là pour l’équipe.'}
+                {live ? 'Pick pas encore reçu' : 'Pas de pick relevé'} : {missing.join(', ')}.
               </p>
-            ) : (
-              <>
-                <PickList groups={groups} open={open} onToggle={setOpen} prefix="nous" over={over} named={!versus} />
-                <Total label={`Total ${teamName ?? ''}`.trim()} groups={groups} />
-                {missing.length > 0 && (
-                  <p className="night-foot">
-                    {live ? 'Pick pas encore reçu' : 'Pas de pick relevé'} : {missing.join(', ')}.
-                  </p>
-                )}
-              </>
-            )}
-
-            {rival && opponent ? (
-              <>
-                <TeamTitle name={opponent.name} color={franchiseColor(rival.abbr)} />
-                <PickList groups={opponent.groups} open={open} onToggle={setOpen} prefix="adv" over={over} />
-                <Total label={`Total ${opponent.name}`} groups={opponent.groups} />
-              </>
-            ) : (
-              rival &&
-              inTeam && (
-                <>
-                  <TeamTitle name={`Équipe adverse (${rival.name})`} color={franchiseColor(rival.abbr)} />
-                  <p className="night-foot">
-                    {live ? 'Ses picks arrivent avec le relevé de la nuit, peu après minuit.' : 'Ses picks ne sont pas disponibles pour ce soir-là.'}
-                  </p>
-                </>
-              )
             )}
           </>
+        )}
+
+        {rival && opponent ? (
+          <>
+            <TeamTitle name={opponent.name} color={franchiseColor(rival.abbr)} />
+            <PickList groups={opponent.groups} open={open} onToggle={setOpen} prefix="adv" over={over} />
+            <Total label={`Total ${opponent.name}`} groups={opponent.groups} />
+          </>
+        ) : (
+          rival && (
+            <>
+              <TeamTitle name={`Équipe adverse (${rival.name})`} color={franchiseColor(rival.abbr)} />
+              <p className="night-foot">
+                {live ? 'Ses picks arrivent avec le relevé de la nuit, peu après minuit.' : 'Ses picks ne sont pas disponibles pour ce soir-là.'}
+              </p>
+            </>
+          )
         )}
 
         <h3 className="night-team">Meilleurs scores</h3>

@@ -100,8 +100,8 @@ export function SyncCard({ team }: { team: TeamApi }) {
     <section className="card">
       <h2>Relevé automatique des picks</h2>
       <p>
-        Plus besoin d’importer l’historique tous les jours : un petit script, installé dans le navigateur d’<strong>un seul</strong>{' '}
-        membre, relève chaque jour les picks de toute l’équipe sur TTFL et les envoie ici.
+        Un petit programme, installé chez <strong>un seul</strong> membre, relève chaque jour les picks de toute l’équipe sur TTFL et
+        les envoie ici. Les autres n’ont rien à faire.
       </p>
 
       {state.kind === 'outdated' && (
@@ -122,7 +122,7 @@ export function SyncCard({ team }: { team: TeamApi }) {
       )}
 
       {state.kind === 'ok' && (
-        <button className="btn primary" onClick={generate} disabled={busy}>
+        <button className={enabled ? 'btn' : 'btn primary'} onClick={generate} disabled={busy}>
           {busy ? 'Création…' : enabled ? 'Nouveau code de synchronisation' : 'Activer : générer le code'}
         </button>
       )}

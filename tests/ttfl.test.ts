@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { malusFromBox, playerKey, ttflScore } from '../src/lib/ttfl'
-import { removeMember, upsertMember } from '../src/lib/storage'
 
 describe('ttflScore', () => {
   it('reproduit l’exemple de la FAQ TTFL (46)', () => {
@@ -23,42 +22,5 @@ describe('playerKey', () => {
     expect(playerKey("De'Aaron Fox")).toBe('deaaron fox')
     expect(playerKey('Karl-Anthony Towns')).toBe('karl anthony towns')
     expect(playerKey('Alperen Şengün')).toBe('alperen sengun')
-  })
-})
-
-describe('upsertMember', () => {
-  it('garde le score et le bonus x2 de chaque pick', () => {
-    const [m] = upsertMember([], 'Alice', [{ date: '2026-11-01', player: 'A', score: 41, x2: true }, { date: '2026-11-02', player: 'B' }], new Date(), () => 'id1')
-    expect(m.picks).toEqual([
-      { date: '2026-11-02', player: 'B' },
-      { date: '2026-11-01', player: 'A', score: 41, x2: true },
-    ])
-  })
-
-  const t = new Date('2026-11-17T10:00:00Z')
-
-  it('crée un membre puis fusionne ses picks par date sans doublon', () => {
-    let ms = upsertMember([], ' Knicko ', [{ date: '2026-11-01', player: 'A' }], t, () => 'id1')
-    ms = upsertMember(
-      ms,
-      'knicko',
-      [
-        { date: '2026-11-01', player: 'A2' },
-        { date: '2026-11-02', player: 'B' },
-      ],
-      t,
-      () => 'id2',
-    )
-    expect(ms).toHaveLength(1)
-    expect(ms[0]).toMatchObject({ id: 'id1', name: 'Knicko' })
-    expect(ms[0].picks).toEqual([
-      { date: '2026-11-02', player: 'B' },
-      { date: '2026-11-01', player: 'A2' },
-    ])
-  })
-
-  it('supprime un membre', () => {
-    const ms = upsertMember([], 'X', [], t, () => 'id1')
-    expect(removeMember(ms, 'id1')).toEqual([])
   })
 })

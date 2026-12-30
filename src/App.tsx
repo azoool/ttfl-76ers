@@ -1,26 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Member } from './lib/availability'
-import type { Pick } from './lib/parseHistory'
-import { loadMembers, removeMember, saveMembers, upsertMember } from './lib/storage'
 import { currentPlatform } from './lib/install'
-import { parseRoute, TABS, type Route, type Tab } from './lib/team'
+import { inviteUrl, parseRoute, TABS, type Route, type Tab } from './lib/team'
 import { useTeam } from './hooks/useTeam'
 import { fetchOpponentPicks } from './lib/sync'
 import { ClassementTab } from './components/ClassementTab'
 import { DisposTab } from './components/DisposTab'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Icon } from './components/Icon'
+import { InstallCard } from './components/InstallCard'
 import { ScoresTab } from './components/ScoresTab'
-import { ImportTab } from './components/ImportTab'
-import { InstallTab } from './components/InstallTab'
-import { TeamTab } from './components/TeamTab'
+import { SettingsTab } from './components/SettingsTab'
+import { Welcome } from './components/Welcome'
 
 const DISMISS_KEY = 'ttfl76.installBannerDismissed'
 
 export default function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash))
-  const [localMembers, setLocalMembers] = useState<Member[]>(loadMembers)
   const team = useTeam()
+  const [platform] = useState(currentPlatform)
+  const [showInstall, setShowInstall] = useState(false)
   const [bannerDismissed, setBannerDismissed] = useState(() => {
     try {
       return localStorage.getItem(DISMISS_KEY) === '1'
@@ -35,35 +33,27 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  useEffect(() => saveMembers(localMembers), [localMembers])
-
   const tab = route.tab
   const go = useCallback((t: Tab) => {
     location.hash = `/${t}`
     setRoute({ tab: t })
+    setShowInstall(false)
     window.scrollTo(0, 0)
   }, [])
 
+  // Le lien d'équipe a servi, ou on change de joueur depuis les réglages : l'appli s'ouvrira sur sa page d'accueil.
   const inTeam = team.link !== null
-  const members: Member[] = inTeam ? team.members : localMembers
-  const myName = team.members.find((m) => m.me)?.name
-  // « Profil » : le membre de l'équipe qui correspond à cet appareil, et la clé où mémoriser son choix de membres comptés.
-  const meId = inTeam ? team.members.find((m) => m.me)?.id : undefined
-  const countedScope = team.link ? `team:${team.link.teamId}:${team.link.memberId}` : 'local'
+  useEffect(() => {
+    if (inTeam ? route.joinCode : route.tab === 'reglages') {
+      history.replaceState(null, '', '#/dispos')
+      setRoute({ tab: 'dispos' })
+    }
+  }, [inTeam, route])
 
-  const { importPicks } = team
-  const onImport = useCallback(
-    async (name: string, picks: Pick[]) => {
-      if (inTeam) await importPicks(name, picks)
-      else setLocalMembers((ms) => upsertMember(ms, name, picks))
-    },
-    [inTeam, importPicks],
-  )
-  const onRemove = useCallback((id: string) => setLocalMembers((ms) => removeMember(ms, id)), [])
+  const me = team.members.find((m) => m.me)
   const teamId = team.link?.teamId
   const loadOpponent = useCallback((date: string) => (teamId ? fetchOpponentPicks(teamId, date) : Promise.resolve(null)), [teamId])
 
-  const showBanner = !bannerDismissed && tab !== 'installer' && !currentPlatform().standalone
   const dismissBanner = () => {
     setBannerDismissed(true)
     try {
@@ -77,17 +67,40 @@ export default function App() {
     ? new Date(team.syncedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     : undefined
 
+  if (!team.link) {
+    return (
+      <div className="app">
+        <header className="topbar">
+          <h1>TTFL 76ersFR</h1>
+        </header>
+        <main className="content alone">
+          <Welcome team={team} joinCode={route.joinCode} />
+        </main>
+      </div>
+    )
+  }
+
+  // « Profil » : le choix des membres comptés est mémorisé pour ce joueur, sur cet appareil.
+  const countedScope = `team:${team.link.teamId}:${team.link.memberId}`
+  const url = inviteUrl(`${location.origin}${location.pathname}`, team.inviteCode ?? team.link.inviteCode)
+  const showBanner = !bannerDismissed && tab !== 'reglages' && !platform.standalone
+
   return (
     <div className="app">
       <header className="topbar">
         <h1>TTFL 76ersFR</h1>
-        {(tab === 'dispos' || tab === 'scores') && inTeam && (
+        {(tab === 'dispos' || tab === 'scores') && (
           <button className={`sync${team.status === 'loading' ? ' loading' : ''}`} onClick={() => void team.refresh()}>
-            <span className="sr-only">Actualiser les picks de l’équipe. </span>
-            {team.status === 'loading' ? 'Mise à jour…' : syncedAt ? `À jour à ${syncedAt}` : 'Pas synchronisé'}
+            <span className="sr-only">Actualiser les picks de l’équipe. {syncedAt && 'À jour à '}</span>
+            {syncedAt ?? (team.status === 'loading' ? 'Mise à jour…' : 'Pas à jour')}
             <Icon name="actualiser" />
           </button>
         )}
+        <button className="me" onClick={() => go('reglages')} aria-current={tab === 'reglages' ? 'page' : undefined}>
+          <Icon name="joueur" />
+          <span className="me-name">{me?.name ?? 'Réglages'}</span>
+          {me && <span className="sr-only"> : réglages</span>}
+        </button>
       </header>
 
       <main className="content">
@@ -95,7 +108,7 @@ export default function App() {
           <div className="banner">
             <span>Installe l’appli sur ton écran d’accueil</span>
             <span className="banner-actions">
-              <button className="btn small primary" onClick={() => go('installer')}>
+              <button className="btn small primary" onClick={() => setShowInstall(!showInstall)} aria-expanded={showInstall}>
                 Comment ?
               </button>
               <button className="btn small icon-only" onClick={dismissBanner} aria-label="Masquer">
@@ -104,35 +117,25 @@ export default function App() {
             </span>
           </div>
         )}
+        {showBanner && showInstall && <InstallCard platform={platform} url={url} />}
 
-        {(tab === 'dispos' || tab === 'scores') && inTeam && team.error && (
+        {(tab === 'dispos' || tab === 'scores') && team.error && (
           <div className="notice bad" role="alert">
             {team.error}
           </div>
         )}
         <ErrorBoundary key={tab}>
-          {tab === 'dispos' && <DisposTab members={members} goImport={() => go('import')} meId={meId} scope={countedScope} />}
+          {tab === 'dispos' && <DisposTab members={team.members} loading={!team.error} meId={me?.id} scope={countedScope} />}
           {tab === 'scores' && (
             <ScoresTab
-              members={members}
-              inTeam={inTeam}
+              members={team.members}
               onRefresh={() => void team.refresh()}
-              teamName={inTeam ? team.teamName : undefined}
-              loadOpponent={inTeam ? loadOpponent : undefined}
+              teamName={team.teamName}
+              loadOpponent={loadOpponent}
             />
           )}
-          {tab === 'classement' && <ClassementTab teamId={teamId} myName={myName} goTeam={() => go('equipe')} />}
-          {tab === 'import' && (
-            <ImportTab
-              members={members}
-              onImport={onImport}
-              onRemove={inTeam ? undefined : onRemove}
-              teamName={inTeam ? team.teamName : undefined}
-              myName={myName}
-            />
-          )}
-          {tab === 'equipe' && <TeamTab team={team} joinCode={route.joinCode} localMembers={localMembers} />}
-          {tab === 'installer' && <InstallTab />}
+          {tab === 'classement' && <ClassementTab key={team.link.teamId} teamId={team.link.teamId} myName={me?.name} />}
+          {tab === 'reglages' && <SettingsTab team={team} myName={me?.name} url={url} />}
         </ErrorBoundary>
       </main>
 

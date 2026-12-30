@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode'
-import { currentPlatform, type PlatformInfo } from '../lib/install'
+import type { PlatformInfo } from '../lib/install'
 import { useInstallPrompt } from '../hooks/useInstallPrompt'
 
 const ShareIcon = () => (
@@ -26,8 +26,47 @@ function Steps({ children }: { children: ReactNode }) {
   return <ol className="steps">{children}</ol>
 }
 
+/** Bouton « Copier le lien », qui confirme sur place. */
+export function CopyLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      window.prompt('Copie ce lien :', url)
+    }
+  }
+  return (
+    <button type="button" className="btn" onClick={copy}>
+      {copied ? 'Lien copié' : 'Copier le lien'}
+    </button>
+  )
+}
+
+function QrCode({ url }: { url: string }) {
+  const [qr, setQr] = useState<string>()
+  useEffect(() => {
+    let cancelled = false
+    QRCode.toDataURL(url, { margin: 1, width: 240, color: { dark: '#0b1f3a', light: '#ffffff' } })
+      .then((d) => !cancelled && setQr(d))
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [url])
+  return qr ? <img className="qr" src={qr} width={240} height={240} alt="QR code du lien de l’équipe" /> : null
+}
+
+interface Props {
+  platform: PlatformInfo
+  /** lien de l'équipe : à passer à l'appli installée sur iPhone, ou d'un ordinateur à un téléphone */
+  url?: string
+}
+
 /** Parcours d'installation adapté à l'appareil du joueur. */
-export function InstallCard({ platform }: { platform: PlatformInfo }) {
+export function InstallCard({ platform, url }: Props) {
   const { canInstall, installed, install } = useInstallPrompt()
 
   if (platform.standalone || installed) {
@@ -83,6 +122,15 @@ export function InstallCard({ platform }: { platform: PlatformInfo }) {
       <section className="card">
         <h2>Installer sur iPhone</h2>
         <Steps>
+          {/* Sur iPhone, l'appli installée ne voit pas ce qui a été choisi dans Safari. */}
+          {url && (
+            <li>
+              Copie le lien de l’équipe : l’appli installée te le demandera une fois.
+              <div className="row-actions">
+                <CopyLink url={url} />
+              </div>
+            </li>
+          )}
           <li>
             Touche <ShareIcon /> <strong>Partager</strong>
             {safari ? ' en bas de l’écran' : ' (barre d’adresse ou menu du navigateur)'}.
@@ -102,75 +150,8 @@ export function InstallCard({ platform }: { platform: PlatformInfo }) {
   return (
     <section className="card">
       <h2>Installer sur ton téléphone</h2>
-      <p>Scanne le QR code ci-dessous avec l’appareil photo de ton téléphone, ou envoie-toi le lien.</p>
+      <p>Scanne ce QR code avec l’appareil photo de ton téléphone, puis choisis ton nom.</p>
+      {url && <QrCode url={url} />}
     </section>
-  )
-}
-
-/** Lien d'invitation : QR code (en présentiel) et bouton Partager (WhatsApp, Messenger…). */
-export function ShareCard() {
-  const url = `${location.origin}${location.pathname}`
-  const [qr, setQr] = useState<string>()
-  const [copied, setCopied] = useState(false)
-  const canShare = typeof navigator.share === 'function'
-
-  useEffect(() => {
-    let cancelled = false
-    QRCode.toDataURL(url, { margin: 1, width: 240, color: { dark: '#0b1f3a', light: '#ffffff' } })
-      .then((d) => !cancelled && setQr(d))
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [url])
-
-  const share = async () => {
-    try {
-      await navigator.share({
-        title: 'TTFL 76ersFR',
-        text: 'Les joueurs disponibles de toute l’équipe pour chaque soirée TTFL :',
-        url,
-      })
-    } catch {
-      // partage annulé par l'utilisateur
-    }
-  }
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      window.prompt('Copie ce lien :', url)
-    }
-  }
-
-  return (
-    <section className="card">
-      <h2>Inviter l’équipe</h2>
-      <p>Envoie ce lien dans le groupe : il s’ouvre directement, sans compte ni téléchargement.</p>
-      <div className="row-actions">
-        {canShare && (
-          <button className="btn primary" onClick={share}>
-            Partager le lien
-          </button>
-        )}
-        <button className="btn" onClick={copy}>
-          {copied ? 'Lien copié' : 'Copier le lien'}
-        </button>
-      </div>
-      {qr && <img className="qr" src={qr} width={240} height={240} alt="QR code du lien de l’appli" />}
-      <p className="muted small">{url}</p>
-    </section>
-  )
-}
-
-export function InstallTab() {
-  const [platform] = useState(currentPlatform)
-  return (
-    <>
-      <InstallCard platform={platform} />
-      <ShareCard />
-    </>
   )
 }

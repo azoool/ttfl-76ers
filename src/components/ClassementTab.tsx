@@ -9,9 +9,8 @@ import { Icon } from './Icon'
 
 interface Props {
   /** équipe liée à cet appareil : les classements sont gardés dans sa base */
-  teamId?: string
+  teamId: string
   myName?: string
-  goTeam: () => void
 }
 
 /** « lun. 28 déc. », sans coupure de ligne */
@@ -122,7 +121,8 @@ function Ligue({ data }: { data: RankingsView['ligue'] }) {
   )
 }
 
-function TeamRankings({ teamId, myName }: { teamId: string; myName?: string }) {
+/** L'onglet « Classement » : la place de chaque membre au général, et le classement de la Ligue des Franchises, sans lien entre les deux. */
+export function ClassementTab({ teamId, myName }: Props) {
   const { snapshots, outdated, error, retry } = useRankings(teamId)
   const view = useMemo(() => rankingsView(snapshots ?? [], myName), [snapshots, myName])
   return (
@@ -149,7 +149,7 @@ function TeamRankings({ teamId, myName }: { teamId: string; myName?: string }) {
         <section className="card">
           <h2>Classement individuel</h2>
           <p>
-            Aucun classement reçu pour le moment. Le matin, à partir de 7 h, le relevé automatique (version Android, onglet Équipe)
+            Aucun classement reçu pour le moment. Le matin, à partir de 7 h, le relevé automatique (version Android, voir Réglages)
             regarde toutes les 15 min si TTFL a mis à jour les classements, puis les envoie ici.
           </p>
         </section>
@@ -162,19 +162,5 @@ function TeamRankings({ teamId, myName }: { teamId: string; myName?: string }) {
       )}
       <Ligue data={view.ligue} />
     </>
-  )
-}
-
-/** L'onglet « Classement » : la place de chaque membre au général, et le classement de la Ligue des Franchises, sans lien entre les deux. */
-export function ClassementTab({ teamId, myName, goTeam }: Props) {
-  if (teamId) return <TeamRankings key={teamId} teamId={teamId} myName={myName} />
-  return (
-    <section className="card">
-      <h2>Classement</h2>
-      <p>Crée ou rejoins ton équipe pour voir la place de chaque membre et le classement de la Ligue des Franchises, mis à jour chaque matin.</p>
-      <button type="button" className="btn primary" onClick={goTeam}>
-        Aller à l’onglet Équipe
-      </button>
-    </section>
   )
 }

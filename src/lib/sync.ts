@@ -18,13 +18,6 @@ export interface TeamData {
   members: SyncMember[]
 }
 
-export interface PushPick {
-  date: string
-  player: string
-  score?: number
-  x2?: boolean
-}
-
 export class SyncError extends Error {
   constructor(
     message: string,
@@ -36,12 +29,12 @@ export class SyncError extends Error {
 
 /** Picks lus pour l'équipe : ces derniers jours suffisent au verrou de 30 jours. */
 export const WINDOW_DAYS = 45
-const CHUNK = 500
 
 // ── Mémoire locale : équipe rejointe + dernier état connu (affichage hors connexion) ──
 const LINK_KEY = 'ttfl76.team.v1'
 const CACHE_KEY = 'ttfl76.team.cache.v1'
 const RANKINGS_KEY = 'ttfl76.rankings.v1'
+const CODE_KEY = 'ttfl76.code.v1'
 
 function readJson<T>(key: string): T | null {
   try {
@@ -63,6 +56,10 @@ export const loadTeamLink = () => readJson<TeamLink>(LINK_KEY)
 export const saveTeamLink = (l: TeamLink | null) => writeJson(LINK_KEY, l)
 export const loadTeamCache = () => readJson<TeamData>(CACHE_KEY)
 export const saveTeamCache = (d: TeamData | null) => writeJson(CACHE_KEY, d)
+
+/** Code de la dernière équipe ouverte ici : pour rechoisir son joueur sans redemander le lien. */
+export const loadTeamCode = () => readJson<string>(CODE_KEY)
+export const saveTeamCode = (code: string | null) => writeJson(CODE_KEY, code)
 
 interface RankingsCache {
   teamId: string
@@ -104,24 +101,11 @@ async function ready(): Promise<SupabaseClient> {
 }
 
 // ── Opérations ──
-interface CreatedRow {
-  out_team_id: string
-  out_invite_code: string
-  out_member_id: string
-}
 interface JoinedRow {
   out_team_id: string
   out_team_name: string
   out_invite_code: string
   out_member_id: string
-}
-
-export async function createTeam(teamName: string, myName: string): Promise<TeamLink> {
-  const sb = await ready()
-  const { data, error } = await sb.rpc('create_team', { p_team_name: teamName, p_my_name: myName })
-  if (error) throw error
-  const r = (data as CreatedRow[])[0]
-  return { teamId: r.out_team_id, teamName: teamName.trim(), memberId: r.out_member_id, inviteCode: r.out_invite_code }
 }
 
 export async function joinTeam(code: string, myName: string): Promise<TeamLink> {
@@ -132,9 +116,10 @@ export async function joinTeam(code: string, myName: string): Promise<TeamLink> 
   return { teamId: r.out_team_id, teamName: r.out_team_name, memberId: r.out_member_id, inviteCode: r.out_invite_code }
 }
 
-/** Équipe vue depuis son code d'invitation, avant de la rejoindre : son nom et ses membres (pseudos seulement). */
+/** Équipe vue depuis son code, avant d'y entrer : son nom et ses membres (pseudos seulement). */
 export interface TeamPreview {
   teamName: string
+  /** `claimed` : ce joueur est déjà choisi sur un appareil */
   members: { name: string; claimed: boolean }[]
 }
 
@@ -189,7 +174,7 @@ export async function fetchTeam(link: TeamLink, today: string): Promise<TeamData
 
   const team = await sb.from('teams').select('name, invite_code').eq('id', link.teamId).maybeSingle()
   if (team.error) throw team.error
-  if (!team.data) throw new SyncError('Tu ne fais plus partie de cette équipe.', 'not-member')
+  if (!team.data) throw new SyncError('Ton joueur a été choisi sur un autre appareil. Touche ton nom pour le reprendre ici.', 'not-member')
 
   const members = await sb.from('members').select('id, name, user_id').eq('team_id', link.teamId)
   if (members.error) throw members.error
@@ -212,29 +197,6 @@ export async function fetchTeam(link: TeamLink, today: string): Promise<TeamData
     teamName: team.data.name as string,
     inviteCode: team.data.invite_code as string,
     members: buildMembers(rows, picks, link.memberId),
-  }
-}
-
-/**
- * Enregistre des picks pour un membre de l'équipe, identifié par son pseudo (insensible à la casse).
- * `add_member` retrouve le membre s'il existe déjà (y compris soi-même) et le crée sinon.
- */
-export async function pushPicks(link: TeamLink, memberName: string, picks: PushPick[]): Promise<void> {
-  const sb = await ready()
-  const added = await sb.rpc('add_member', { p_team: link.teamId, p_name: memberName })
-  if (added.error) throw added.error
-  const memberId = added.data as string
-  const rows = picks.map((p) => ({
-    member_id: memberId,
-    date: p.date,
-    player: p.player,
-    score: p.score ?? null,
-    x2: p.x2 ?? false,
-    source: 'import',
-  }))
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    const { error } = await sb.from('picks').upsert(rows.slice(i, i + CHUNK), { onConflict: 'member_id,date' })
-    if (error) throw error
   }
 }
 

@@ -289,7 +289,7 @@
   }
 
   function askToken() {
-    var t = prompt('TTFL 76ersFR — colle le code de synchronisation (appli d’équipe → onglet Équipe → Relevé automatique) :')
+    var t = prompt('TTFL 76ersFR — colle le code de synchronisation (appli d’équipe → Réglages → Relevé automatique) :')
     t = t ? t.trim() : ''
     if (t) store.set('token', t)
     return t
