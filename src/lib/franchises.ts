@@ -36,6 +36,9 @@ export const FRANCHISE_COLORS: Record<string, string> = {
   WSH: '#9e1b32',
 }
 
+/** Les 15 équipes de la conférence Est (sigles ESPN) ; les autres sont à l'Ouest. */
+export const EAST: readonly string[] = ['ATL', 'BKN', 'BOS', 'CHA', 'CHI', 'CLE', 'DET', 'IND', 'MIA', 'MIL', 'NY', 'ORL', 'PHI', 'TOR', 'WSH']
+
 export const SIXERS_COLOR = FRANCHISE_COLORS.PHI
 
 /** Couleur de l'équipe, ou un gris-bleu neutre si ESPN envoie un sigle inconnu. */

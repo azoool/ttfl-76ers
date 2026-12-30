@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useRankings } from '../hooks/useRankings'
 import { formatDayFr } from '../lib/dates'
 import { plural } from '../lib/format'
-import { aroundUs, formatPoints, franchiseLogo, ordinal, rankingsView, type RankingsView, type RankLine } from '../lib/rankings'
+import { aroundUs, formatPoints, franchiseLogo, ordinal, PLAYOFF_SPOTS, rankingsView, type RankingsView, type RankLine, type Standing } from '../lib/rankings'
 import { describeWhen } from '../lib/team'
 import { Icon } from './Icon'
 
@@ -38,10 +38,10 @@ function Move({ move }: { move?: number }) {
 }
 
 /** Un classement : place, nom, évolution, points. */
-const RankList = ({ rows, logos }: { rows: RankLine[]; logos?: boolean }) => (
+const RankList = ({ rows, logos, cut }: { rows: RankLine[]; logos?: boolean; /** place après laquelle un trait sépare les qualifiés */ cut?: number }) => (
   <ul className="rank-list">
     {rows.map((r) => (
-      <li key={r.name} className={`rank-row${logos ? ' logos' : ''}${r.ours ? ' ours' : ''}`}>
+      <li key={r.name} className={`rank-row${logos ? ' logos' : ''}${r.ours ? ' ours' : ''}${r.rank === cut ? ' cut' : ''}`}>
         <span className="rank-pos">{ordinal(r.rank)}</span>
         {logos && <span className="rank-logo">{r.abbr && <img src={franchiseLogo(r.abbr)} alt="" width={24} height={24} loading="lazy" />}</span>}
         <span className="rank-name">{r.name}</span>
@@ -55,7 +55,7 @@ const RankList = ({ rows, logos }: { rows: RankLine[]; logos?: boolean }) => (
 )
 
 /** « 340 pts derrière Bullsfr, 120 pts devant Heatfr » */
-function gapText(us: NonNullable<RankingsView['us']>): string {
+function gapText(us: Standing): string {
   const parts = [
     us.ahead && (us.ahead.points === 0 ? `à égalité avec ${us.ahead.name}` : `${formatPoints(us.ahead.points)} pts derrière ${us.ahead.name}`),
     us.behind && (us.behind.points === 0 ? `à égalité avec ${us.behind.name}` : `${formatPoints(us.behind.points)} pts devant ${us.behind.name}`),
@@ -64,10 +64,17 @@ function gapText(us: NonNullable<RankingsView['us']>): string {
   return text && `${text[0].toUpperCase()}${text.slice(1)}.`
 }
 
+/** « Les 8 premiers font les playoffs : 1 040 pts d'avance sur Hawks FR, 9e. » */
+const playoffsText = ({ in: qualified, name, points }: NonNullable<RankingsView['playoffs']>): string =>
+  `Les ${PLAYOFF_SPOTS} premiers font les playoffs : ${formatPoints(points)} pts ${qualified ? `d’avance sur ${name}, ${ordinal(PLAYOFF_SPOTS + 1)}` : `de retard sur ${name}, ${ordinal(PLAYOFF_SPOTS)}`}.`
+
 function Rankings({ view }: { view: RankingsView }) {
   const [all, setAll] = useState(false)
-  const { members, franchises, us, since } = view
-  const shown = all ? franchises : aroundUs(franchises)
+  const [conference, setConference] = useState(false)
+  const { members, franchises, since, east, playoffs } = view
+  const inEast = conference && !!east
+  const us = inEast ? view.usEast : view.us
+  const shown = inEast ? east : all ? franchises : aroundUs(franchises)
   return (
     <>
       <section className="card rank">
@@ -77,20 +84,35 @@ function Rankings({ view }: { view: RankingsView }) {
       </section>
 
       <section className="card rank">
-        <h2>Comptes de franchise TTFL</h2>
+        <h2>Ligue des Franchises</h2>
+        {east && (
+          <div className="views" role="group" aria-label="Classement à afficher">
+            <button type="button" aria-pressed={!inEast} onClick={() => setConference(false)}>
+              Toute la ligue
+            </button>
+            <button type="button" aria-pressed={inEast} onClick={() => setConference(true)}>
+              Conférence Est
+            </button>
+          </div>
+        )}
         {us && (
           <div className="rank-us">
             <strong>{ordinal(us.line.rank)}</strong>
             <div>
               <span>
-                {us.line.name}, sur {franchises.length} équipes
+                {us.line.name}, {inEast ? 'à l’Est' : `sur ${franchises.length} équipes`}
               </span>
               <p className="rank-note">{gapText(us)}</p>
             </div>
           </div>
         )}
-        {franchises.length > 0 ? <RankList rows={shown} logos /> : <p className="rank-note">Pas encore reçu pour cette nuit.</p>}
-        {franchises.length > shown.length && (
+        {inEast && playoffs && <p className="rank-note">{playoffsText(playoffs)}</p>}
+        {franchises.length > 0 ? (
+          <RankList rows={shown} logos cut={inEast ? PLAYOFF_SPOTS : undefined} />
+        ) : (
+          <p className="rank-note">Pas encore reçu pour cette nuit.</p>
+        )}
+        {!inEast && franchises.length > shown.length && (
           <button type="button" className="link leader-more" onClick={() => setAll(true)}>
             Voir les {franchises.length} équipes
           </button>
@@ -145,7 +167,7 @@ function TeamRankings({ teamId, myName }: { teamId: string; myName?: string }) {
   )
 }
 
-/** L'onglet « Classement » : la place de chaque membre au général, et celle de l'équipe parmi les comptes de franchise. */
+/** L'onglet « Classement » : la place de chaque membre au général, et celle de l'équipe dans la Ligue des Franchises. */
 export function ClassementTab({ teamId, myName, goTeam }: Props) {
   if (teamId) return <TeamRankings key={teamId} teamId={teamId} myName={myName} />
   return (

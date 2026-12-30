@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { FRANCHISE_COLORS, EAST } from '../src/lib/franchises'
 import { aroundUs, formatPoints, franchiseLogo, ordinal, rankingsView, type RankingsSnapshot } from '../src/lib/rankings'
 
 const snap = (date: string, members: [string, number, number][], franchises: [string, number, number, string?][] = []): RankingsSnapshot => ({
@@ -46,6 +47,44 @@ describe('rankingsView', () => {
     const first = rankingsView([snap('2026-12-28', [], [['76ersFR', 1, 100, 'PHI'], ['Afr', 2, 90, 'ATL']])])!
     expect(first.us).toMatchObject({ ahead: undefined, behind: { name: 'Afr', points: 10 } })
     expect(rankingsView([snap('2026-12-28', [['Alice', 1, 1]], [['Afr', 1, 90, 'ATL']])])!.us).toBeUndefined()
+  })
+})
+
+describe('conférence Est', () => {
+  /** Les 30 équipes : l'Est aux places impaires, l'Ouest entre elles ; les 76ers à la place `at` de l'Est. */
+  const table = (at: number, gain = 0): [string, number, number, string][] => {
+    const others = EAST.filter((a) => a !== 'PHI')
+    const east = [...others.slice(0, at - 1), 'PHI', ...others.slice(at - 1)]
+    const west = Object.keys(FRANCHISE_COLORS).filter((a) => !EAST.includes(a))
+    return east.flatMap((a, i): [string, number, number, string][] => [
+      [`${a}fr`, 2 * i + 1, 20000 - 200 * i + gain, a],
+      [`${west[i]}fr`, 2 * i + 2, 19900 - 200 * i + gain, west[i]],
+    ])
+  }
+
+  it('15 équipes de chaque côté', () => {
+    expect(EAST).toHaveLength(15)
+    expect(EAST.every((a) => a in FRANCHISE_COLORS)).toBe(true)
+  })
+
+  it('recompte les places et les évolutions dans la conférence, et l’avance sur la 9e', () => {
+    const v = rankingsView([snap('2026-12-28', [], table(4, 300)), snap('2026-12-27', [], table(6))])!
+    expect(v.east!.map((r) => r.rank)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1))
+    expect(v.us!.line).toMatchObject({ rank: 7, move: 4 })
+    expect(v.usEast).toMatchObject({ line: { rank: 4, move: 2 }, ahead: { points: 200 }, behind: { points: 200 } })
+    expect(v.playoffs).toEqual({ in: true, name: v.east![8].name, points: 1000 })
+  })
+
+  it('hors des 8 premiers : le retard sur la 8e', () => {
+    const v = rankingsView([snap('2026-12-28', [], table(11))])!
+    expect(v.playoffs).toEqual({ in: false, name: v.east![7].name, points: 600 })
+  })
+
+  it('un compte non rattaché à sa franchise : pas de classement de conférence faux', () => {
+    const rows = table(4).map((r, i) => (i === 0 ? (r.slice(0, 3) as [string, number, number]) : r))
+    const v = rankingsView([snap('2026-12-28', [], rows)])!
+    expect(v).toMatchObject({ east: undefined, usEast: undefined, playoffs: undefined })
+    expect(v.us!.line.rank).toBe(7)
   })
 })
 

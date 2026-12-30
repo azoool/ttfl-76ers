@@ -61,8 +61,10 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   n'est pas fini et si la page est visible (≈ 45 Ko par match commencé à chaque fois, pour le classement). Seuls les
   picks déjà relevés dans l'équipe s'affichent (45 derniers jours pour l'équipe) : voir « Relevé automatique ».
 - **Classement** (onglet) : la **place de chaque membre** parmi tous les joueurs TTFL, avec ses points, et celle de
-  **76ersFR parmi les 30 comptes de franchise TTFL** (`?tpl=classementFranchise`), avec l'écart sur l'équipe de devant et
-  celle de derrière ; « Voir les 30 équipes » montre tout le tableau. Les flèches comptent les places gagnées ou perdues
+  **76ersFR dans la Ligue des Franchises** ([@LigueTTFL](https://x.com/LigueTTFL)), avec l'écart sur l'équipe de devant et
+  celle de derrière. Cette ligue classe les 30 comptes de franchise au total de points : c'est la page « Comptes de
+  franchise » de TTFL (`?tpl=classementFranchise`). « Conférence Est » donne la place dans la conférence et l'écart avec la
+  limite des playoffs, réservés aux 8 premiers (format publié par la ligue pour 2025-26). Les flèches comptent les places gagnées ou perdues
   depuis le relevé précédent (calculées par l'appli, pas lues sur TTFL). Les classements viennent du relevé Termux, chaque
   matin où TTFL a compté une nuit de matchs : voir « Relevé automatique ». Le dernier relevé lu reste visible hors connexion.
 - **Photos des joueurs** : à côté de chaque nom dans Disponibles, Conseils, Prépicks et Scores (avec le logo de l'équipe

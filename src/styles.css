@@ -865,6 +865,13 @@ div.leader-row {
 .rank-row:first-child {
   border-top: 0;
 }
+/* Sous ce trait, pas de playoffs. */
+.rank-row.cut {
+  border-bottom: 2px solid var(--field-border);
+}
+.rank-row.cut + .rank-row {
+  border-top: 0;
+}
 .rank-pos,
 .rank-points {
   font-size: 1.15rem;
@@ -1327,14 +1334,14 @@ div.leader-row {
 .advice-wait {
   margin: 14px 0 6px;
 }
-.advice-views {
+.views {
   display: flex;
   gap: 20px;
   margin: 0 calc(-1 * var(--gutter)) 12px;
   padding: 0 var(--gutter);
   border-bottom: 1px solid var(--border);
 }
-.advice-views button {
+.views button {
   appearance: none;
   min-height: 44px;
   padding: 0;
@@ -1345,7 +1352,7 @@ div.leader-row {
   font-weight: 650;
   cursor: pointer;
 }
-.advice-views button[aria-pressed='true'] {
+.views button[aria-pressed='true'] {
   color: var(--accent-ink);
   box-shadow: inset 0 -3px 0 currentColor;
 }
