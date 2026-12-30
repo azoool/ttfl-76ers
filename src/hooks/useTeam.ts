@@ -12,6 +12,7 @@ import {
   previewTeam,
   pushPicks,
   rotateInviteCode,
+  saveRankingsCache,
   saveTeamCache,
   saveTeamLink,
   SyncError,
@@ -43,6 +44,7 @@ export function useTeam() {
     current.current = null
     saveTeamLink(null)
     saveTeamCache(null)
+    saveRankingsCache(null)
     setLink(null)
     setData(null)
     setSyncedAt(undefined)

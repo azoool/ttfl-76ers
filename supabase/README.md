@@ -32,8 +32,8 @@ d'invitation de l'équipe donne accès aux picks de l'équipe.
 lien d'invitation), recopier le nouveau `schema.sql` et le relancer de la même façon : il met tout à niveau sans rien
 effacer. Tant que ce n'est pas fait, l'appli reste utilisable : elle retombe sur la saisie du pseudo.
 
-Le script peut être relancé sans risque. Il crée cinq tables (`teams`, `members`, `picks`, `sync_tokens`,
-`opponent_picks`), active la sécurité par ligne, et ajoute les fonctions utilisées par l'appli (créer ou rejoindre une équipe, changer le code…).
+Le script peut être relancé sans risque. Il crée six tables (`teams`, `members`, `picks`, `sync_tokens`,
+`opponent_picks`, `rankings`), active la sécurité par ligne, et ajoute les fonctions utilisées par l'appli (créer ou rejoindre une équipe, changer le code…).
 
 ## 4. Récupérer l'adresse et la clé publique
 
@@ -70,10 +70,13 @@ et y colle le code. Le script envoie chaque jour les picks de l'équipe à la fo
 - Le relevé de la nuit envoie aussi les picks de l'équipe adverse du soir à `sync_opponent_picks` (table `opponent_picks`,
   lisible par les membres de l'équipe seulement, gardée toute la saison) : relancer `schema.sql` pour l'installer. Sans elle,
   l'onglet Scores montre seulement l'équipe.
+- Le relevé Termux envoie chaque matin les classements TTFL à `sync_rankings` (table `rankings`, lisible par les membres de
+  l'équipe seulement, gardée 400 jours) : relancer `schema.sql` pour l'installer. Sans elle, l'onglet Classement demande de
+  le faire, et le téléphone du relevé prévient une fois.
 
 ## Ce qui est partagé, et avec qui
 
-- Uniquement avec les membres de l'équipe qui ont le code d'invitation : date, joueur et score de chaque pick **passé**.
+- Uniquement avec les membres de l'équipe qui ont le code d'invitation : date, joueur et score de chaque pick **passé**, et place et points au classement TTFL.
 - Jamais un pick avant que TTFL le montre à tous (vers minuit), ni les picks préparés à l'avance : TTFL les cache
   volontairement et l'appli ne les demande pas.
 - Chaque membre accepte ce partage en rejoignant l'équipe, et peut la quitter en supprimant ses données (onglet Équipe).

@@ -6,6 +6,7 @@ import { currentPlatform } from './lib/install'
 import { parseRoute, TABS, type Route, type Tab } from './lib/team'
 import { useTeam } from './hooks/useTeam'
 import { fetchOpponentPicks } from './lib/sync'
+import { ClassementTab } from './components/ClassementTab'
 import { DisposTab } from './components/DisposTab'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Icon } from './components/Icon'
@@ -120,6 +121,7 @@ export default function App() {
               loadOpponent={inTeam ? loadOpponent : undefined}
             />
           )}
+          {tab === 'classement' && <ClassementTab teamId={teamId} myName={myName} goTeam={() => go('equipe')} />}
           {tab === 'import' && (
             <ImportTab
               members={members}

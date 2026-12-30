@@ -117,12 +117,26 @@ create table if not exists public.opponent_picks (
   primary key (team_id, date, member)
 );
 
+-- Classements TTFL du matin (onglet « Classement ») : une ligne par nuit de matchs comptée par TTFL.
+--   members    = [ { "name": "pseudo TTFL", "rank": 244, "points": 1955 } ]                (place parmi tous les joueurs)
+--   franchises = [ { "name": "76ersFR", "rank": 8, "points": 17960, "abbr": "PHI" } ]      (comptes de franchise)
+-- Écrits seulement par le relevé (sync_rankings), lus par les membres de l'équipe.
+create table if not exists public.rankings (
+  team_id    uuid not null references public.teams(id) on delete cascade,
+  date       date not null,
+  members    jsonb not null default '[]'::jsonb,
+  franchises jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (team_id, date)
+);
+
 -- ───────────────────────── Sécurité au niveau des lignes ─────────────────────────
 
 alter table public.teams   enable row level security;
 alter table public.members enable row level security;
 alter table public.picks   enable row level security;
 alter table public.opponent_picks enable row level security;
+alter table public.rankings enable row level security;
 
 -- Droits de base : rien pour `anon` (visiteur non connecté) ; lecture pour les connectés.
 -- Les écritures sur teams/members passent uniquement par les fonctions ci-dessous.
@@ -131,6 +145,12 @@ grant select on public.teams, public.members to authenticated;
 grant select, insert, update, delete on public.picks to authenticated;
 revoke all on public.opponent_picks from anon, authenticated;
 grant select on public.opponent_picks to authenticated;
+revoke all on public.rankings from anon, authenticated;
+grant select on public.rankings to authenticated;
+
+drop policy if exists rankings_select on public.rankings;
+create policy rankings_select on public.rankings for select to authenticated
+  using (public.is_team_member(team_id));
 
 drop policy if exists opponent_picks_select on public.opponent_picks;
 create policy opponent_picks_select on public.opponent_picks for select to authenticated
@@ -489,6 +509,55 @@ begin
   return jsonb_build_object('picks', n_picks);
 end $$;
 
+-- Une liste de classement reçue du relevé, nettoyée : seules les lignes lisibles sont gardées, avec les seuls champs attendus.
+create or replace function public.clean_ranking(p_rows jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+  select coalesce(jsonb_agg(
+    jsonb_build_object('name', btrim(r ->> 'name'), 'rank', (r ->> 'rank')::int, 'points', (r ->> 'points')::int)
+      || case when r ->> 'abbr' ~ '^[A-Z]{2,4}$' then jsonb_build_object('abbr', r ->> 'abbr') else '{}'::jsonb end
+    order by n), '[]'::jsonb)
+  from jsonb_array_elements(p_rows) with ordinality as t(r, n)
+  where char_length(btrim(coalesce(r ->> 'name', ''))) between 1 and 40
+    and r ->> 'rank' ~ '^[1-9][0-9]{0,6}$'
+    and r ->> 'points' ~ '^-?[0-9]{1,7}$';
+$$;
+
+-- Classements TTFL après la nuit `p_date` : remplacent ceux déjà reçus pour cette nuit. Même clé que sync_team_picks
+-- (le code de synchronisation) ; gardés 400 jours.
+create or replace function public.sync_rankings(p_token text, p_date date, p_members jsonb, p_franchises jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_team       uuid;
+  v_hash       text := encode(sha256(convert_to(upper(regexp_replace(coalesce(p_token, ''), '[^A-Za-z0-9]', '', 'g')), 'UTF8')), 'hex');
+  v_today      date := (now() at time zone 'Europe/Paris')::date;
+  v_members    jsonb;
+  v_franchises jsonb;
+begin
+  select t.team_id into v_team from public.sync_tokens t where t.token_hash = v_hash;
+  if v_team is null then
+    raise exception 'Code de synchronisation invalide' using errcode = '28000';
+  end if;
+  if p_date is null or p_date > v_today or p_date < v_today - 7
+     or jsonb_typeof(p_members) is distinct from 'array' or jsonb_typeof(p_franchises) is distinct from 'array' then
+    raise exception 'Données invalides' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_members) > 12 or jsonb_array_length(p_franchises) > 40 then
+    raise exception 'Données invalides' using errcode = '22023';
+  end if;
+  v_members := public.clean_ranking(p_members);
+  v_franchises := public.clean_ranking(p_franchises);
+  if v_members = '[]'::jsonb and v_franchises = '[]'::jsonb then
+    raise exception 'Données invalides' using errcode = '22023';
+  end if;
+
+  insert into public.rankings (team_id, date, members, franchises)
+  values (v_team, p_date, v_members, v_franchises)
+  on conflict (team_id, date) do update
+    set members = excluded.members, franchises = excluded.franchises, updated_at = now();
+  delete from public.rankings where team_id = v_team and date < v_today - 400;
+  return jsonb_build_object('members', jsonb_array_length(v_members), 'franchises', jsonb_array_length(v_franchises));
+end $$;
+
 -- ───────────────────────────── Droits d'exécution ─────────────────────────────
 -- Par défaut PostgreSQL autorise tout le monde à exécuter une fonction : on referme, puis on rouvre
 -- uniquement aux comptes connectés (les connexions anonymes de Supabase ont le rôle `authenticated`).
@@ -507,6 +576,8 @@ revoke all on function public.sync_status(uuid)                    from public, 
 -- sync_team_picks est appelée sans compte (script de relevé) : le code de synchronisation fait office de clé.
 revoke all on function public.sync_team_picks(text, jsonb)         from public;
 revoke all on function public.sync_opponent_picks(text, date, text, jsonb) from public;
+revoke all on function public.sync_rankings(text, date, jsonb, jsonb) from public;
+revoke all on function public.clean_ranking(jsonb)                 from public, anon, authenticated;
 
 grant execute on function public.is_team_member(uuid)              to authenticated;
 grant execute on function public.member_team(uuid)                 to authenticated;
@@ -520,3 +591,4 @@ grant execute on function public.create_sync_token(uuid)           to authentica
 grant execute on function public.sync_status(uuid)                 to authenticated;
 grant execute on function public.sync_team_picks(text, jsonb)      to anon, authenticated;
 grant execute on function public.sync_opponent_picks(text, date, text, jsonb) to anon, authenticated;
+grant execute on function public.sync_rankings(text, date, jsonb, jsonb) to anon, authenticated;

@@ -528,4 +528,84 @@ describe('schéma Supabase', () => {
       ).rejects.toThrow()
     })
   })
+
+  describe('classements du matin (sync_rankings)', () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const createToken = (uid: string, team: string) =>
+      as(uid, async () => (await rows<{ create_sync_token: string }>('select public.create_sync_token($1)', [team]))[0].create_sync_token)
+    const send = (token: string, date: string | null, members: unknown, franchises: unknown) =>
+      as(null, async () =>
+        (
+          await rows<{ r: { members: number; franchises: number } }>('select public.sync_rankings($1, $2::date, $3::jsonb, $4::jsonb) as r', [
+            token,
+            date,
+            JSON.stringify(members),
+            JSON.stringify(franchises),
+          ])
+        )[0].r,
+      )
+    const read = (uid: string | null) =>
+      as(uid, () => rows<{ date: string; members: unknown[]; franchises: unknown[] }>('select date::text, members, franchises from public.rankings order by date'))
+    const ALICE = { name: 'Alice', rank: 244, points: 1955 }
+    const SIXERS = { name: '76ersFR', rank: 8, points: 17960, abbr: 'PHI' }
+
+    it('enregistre les classements d’une nuit ; un nouvel envoi les remplace ; seuls les membres de l’équipe les lisent', async () => {
+      const [a, b] = [await newUser(), await newUser()]
+      const t = await createTeam(a)
+      await createTeam(b, 'Autre équipe', 'Zoé')
+      const token = await createToken(a, t.out_team_id)
+      expect(await send(token, day(-2), [ALICE], [SIXERS])).toEqual({ members: 1, franchises: 1 })
+      expect(await send(token, day(-1), [ALICE], [SIXERS])).toEqual({ members: 1, franchises: 1 })
+      expect(await send(token, day(-1), [{ ...ALICE, rank: 240 }], [{ ...SIXERS, rank: 7 }])).toEqual({ members: 1, franchises: 1 })
+      expect(await read(a)).toEqual([
+        { date: day(-2), members: [ALICE], franchises: [SIXERS] },
+        { date: day(-1), members: [{ ...ALICE, rank: 240 }], franchises: [{ ...SIXERS, rank: 7 }] },
+      ])
+      expect(await read(b)).toEqual([])
+      await expect(read(null)).rejects.toThrow()
+    })
+
+    it('ignore les lignes illisibles et les champs inattendus, dans l’ordre reçu', async () => {
+      const a = await newUser()
+      const t = await createTeam(a)
+      const token = await createToken(a, t.out_team_id)
+      const junk = [{ name: '', rank: 1, points: 1 }, { name: 'X', rank: 'premier', points: 1 }, { name: 'X', rank: 1, points: '1 955' }, 'texte', null]
+      const members = [...junk, { ...ALICE, secret: 'non' }, { name: ' Bob ', rank: 12, points: -4, abbr: '<b>' }]
+      expect(await send(token, day(0), members, [])).toEqual({ members: 2, franchises: 0 })
+      expect((await read(a))[0].members).toEqual([ALICE, { name: 'Bob', rank: 12, points: -4 }])
+    })
+
+    it('refuse un code inconnu, une mauvaise date, une liste trop longue ou rien de lisible', async () => {
+      const a = await newUser()
+      const t = await createTeam(a)
+      const token = await createToken(a, t.out_team_id)
+      await expect(send('INCONNU', day(0), [ALICE], [])).rejects.toThrow(/Code de synchronisation invalide/)
+      const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...ALICE, name: `M${i}` }))
+      for (const [date, members, franchises] of [
+        [day(2), [ALICE], []],
+        [day(-9), [ALICE], []],
+        [null, [ALICE], []],
+        [day(0), {}, []],
+        [day(0), [ALICE], 'x'],
+        [day(0), many(13), []],
+        [day(0), [], many(41)],
+        [day(0), [], []],
+        [day(0), [{ name: '' }], []],
+      ] as const) {
+        await expect(send(token, date, members, franchises)).rejects.toThrow(/Données invalides/)
+      }
+      expect(await read(a)).toEqual([])
+    })
+
+    it('garde une saison, pas plus ; personne n’écrit directement ni n’appelle la fonction de nettoyage', async () => {
+      const a = await newUser()
+      const t = await createTeam(a)
+      const token = await createToken(a, t.out_team_id)
+      for (const offset of [-60, -500]) await rows('insert into public.rankings (team_id, date) values ($1, $2::date)', [t.out_team_id, day(offset)])
+      await send(token, day(-1), [ALICE], [])
+      expect((await read(a)).map((r) => r.date)).toEqual([day(-60), day(-1)])
+      await expect(as(a, () => rows('insert into public.rankings (team_id, date) values ($1, current_date)', [t.out_team_id]))).rejects.toThrow()
+      await expect(as(a, () => rows("select public.clean_ranking('[]'::jsonb)"))).rejects.toThrow()
+    })
+  })
 })

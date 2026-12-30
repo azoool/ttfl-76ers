@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { addDays } from './dates'
+import type { RankingsSnapshot, RankRow } from './rankings'
 import { SUPABASE_KEY, SUPABASE_URL, syncConfigured } from './supabaseConfig'
 import { buildMembers, type MemberRow, type PickRow, type SyncMember } from './team'
 
@@ -40,6 +41,7 @@ const CHUNK = 500
 // ── Mémoire locale : équipe rejointe + dernier état connu (affichage hors connexion) ──
 const LINK_KEY = 'ttfl76.team.v1'
 const CACHE_KEY = 'ttfl76.team.cache.v1'
+const RANKINGS_KEY = 'ttfl76.rankings.v1'
 
 function readJson<T>(key: string): T | null {
   try {
@@ -61,6 +63,17 @@ export const loadTeamLink = () => readJson<TeamLink>(LINK_KEY)
 export const saveTeamLink = (l: TeamLink | null) => writeJson(LINK_KEY, l)
 export const loadTeamCache = () => readJson<TeamData>(CACHE_KEY)
 export const saveTeamCache = (d: TeamData | null) => writeJson(CACHE_KEY, d)
+
+interface RankingsCache {
+  teamId: string
+  snapshots: RankingsSnapshot[]
+}
+export const saveRankingsCache = (c: RankingsCache | null) => writeJson(RANKINGS_KEY, c)
+/** Derniers classements lus pour cette équipe (pas ceux d'une équipe quittée depuis). */
+export const loadRankingsCache = (teamId: string) => {
+  const cache = readJson<RankingsCache>(RANKINGS_KEY)
+  return cache?.teamId === teamId ? cache.snapshots : undefined
+}
 
 // ── Connexion ──
 let client: SupabaseClient | null = null
@@ -152,6 +165,20 @@ export async function fetchOpponentPicks(teamId: string, date: string): Promise<
   const rows = res.data as { opponent: string; member: string; player: string; x2: boolean }[]
   if (rows.length === 0) return null
   return { opponent: rows[0].opponent, picks: rows.map(({ member, player, x2 }) => ({ member, player, x2 })) }
+}
+
+/** Les deux derniers classements relevés sur TTFL : le deuxième sert à montrer les places gagnées ou perdues. */
+export async function fetchRankings(teamId: string): Promise<RankingsSnapshot[]> {
+  const sb = await ready()
+  const res = await sb
+    .from('rankings')
+    .select('date, members, franchises, updated_at')
+    .eq('team_id', teamId)
+    .order('date', { ascending: false })
+    .limit(2)
+  if (res.error) throw res.error
+  const rows = res.data as { date: string; members: RankRow[]; franchises: RankRow[]; updated_at: string }[]
+  return rows.map(({ date, members, franchises, updated_at }) => ({ date, members, franchises, updatedAt: updated_at }))
 }
 
 export async function fetchTeam(link: TeamLink, today: string): Promise<TeamData> {
