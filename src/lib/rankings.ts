@@ -1,14 +1,15 @@
 // Classements TTFL du matin (onglet « Classement »), sans accès réseau : mise en forme des relevés gardés dans la base.
-// La Ligue des Franchises (@LigueTTFL) classe les 30 comptes de franchise au total de points, celui de la page « Comptes de
-// franchise » de TTFL. Les 8 premiers de chaque conférence font les playoffs (format publié pour 2025-26).
+// La Ligue des Franchises (@LigueTTFL) classe les 30 franchises par conférence, au total de points : les scores TTFL sans les
+// bonus x2, plus 100 points par confrontation gagnée. Ce ne sont donc pas les totaux de la page « Comptes de franchise ».
 import { EAST } from './franchises'
+import { LIGUE_BASE, TEAM_NAMES } from './ligueBase'
 
 /** Une ligne de classement telle que le relevé l'enregistre. */
 export interface RankRow {
   name: string
   rank: number
   points: number
-  /** sigle ESPN de la franchise (comptes de franchise seulement) */
+  /** sigle ESPN de la franchise (Ligue des Franchises seulement) */
   abbr?: string
 }
 
@@ -18,7 +19,7 @@ export interface RankingsSnapshot {
   date: string
   /** place de chaque membre parmi tous les joueurs TTFL */
   members: RankRow[]
-  /** classement des 30 comptes de franchise TTFL */
+  /** classement de la Ligue des Franchises, calculé par le relevé ; vide si une nuit manque */
   franchises: RankRow[]
   /** moment du relevé (ISO) */
   updatedAt: string
@@ -27,25 +28,23 @@ export interface RankingsSnapshot {
 export interface RankLine extends RankRow {
   /** places gagnées depuis le classement précédent (négatif : perdues) ; absent si on ne sait pas */
   move?: number
-  /** moi (membres), ou l'équipe des 76ers (comptes de franchise) */
+  /** moi (membres), ou les 76ers (Ligue des Franchises) */
   ours: boolean
 }
 
-export interface RankingsView {
+/** Un classement et la nuit après laquelle il vaut. */
+interface Dated {
   date: string
-  updatedAt: string
   /** nuit du classement auquel les évolutions se comparent */
   since?: string
-  members: RankLine[]
-  franchises: RankLine[]
-  /** conférence Est, places recomptées de 1 à 15 ; absente si un compte n'a pas pu être rattaché à sa franchise */
-  east?: RankLine[]
-  /** la ligne des 76ers, et l'écart avec l'équipe juste devant et celle juste derrière */
-  us?: Standing
-  /** la même chose dans la conférence Est */
-  usEast?: Standing
-  /** écart avec la première équipe éliminée (`in`) ou la dernière qualifiée pour les playoffs */
-  playoffs?: Gap & { in: boolean }
+}
+
+/** Deux classements sans lien entre eux : chacun a sa propre nuit. */
+export interface RankingsView {
+  /** place de chaque membre parmi tous les joueurs TTFL */
+  individual?: Dated & { updatedAt: string; rows: RankLine[] }
+  /** classement de la Ligue des Franchises */
+  ligue: Dated & { east: RankLine[]; west: RankLine[]; us?: Standing; playoffs?: Gap & { in: boolean } }
 }
 
 export interface Standing {
@@ -54,8 +53,9 @@ export interface Standing {
   behind?: Gap
 }
 
-/** Équipes qualifiées pour les playoffs dans chaque conférence. */
-export const PLAYOFF_SPOTS = 8
+/** Places de la « zone PO » dans chaque conférence ; les classements publiés tracent un second trait après la 10e place. */
+export const PLAYOFF_SPOTS = 6
+export const PLAYIN_SPOTS = 10
 
 export interface Gap {
   name: string
@@ -75,14 +75,12 @@ function lines(now: RankRow[], before: RankRow[] | undefined, ours: (r: RankRow)
     .sort((a, b) => a.rank - b.rank || b.points - a.points || a.name.localeCompare(b.name, 'fr'))
 }
 
-/** Les équipes de l'Est d'un classement, places recomptées dans la conférence. */
-function eastOf(rows: RankRow[] | undefined): RankRow[] | undefined {
-  if (!rows || rows.filter((r) => r.abbr).length < 30) return undefined
-  return [...rows]
-    .sort((a, b) => a.rank - b.rank || b.points - a.points)
-    .filter((r) => EAST.includes(r.abbr!))
+/** Les équipes d'une conférence, places recomptées de 1 à 15. */
+const conference = (rows: RankRow[], east: boolean): RankRow[] =>
+  rows
+    .filter((r) => EAST.includes(r.abbr!) === east)
+    .sort((a, b) => b.points - a.points)
     .map((r, i) => ({ ...r, rank: i + 1 }))
-}
 
 const gap = (from: RankLine, to: RankLine | undefined): Gap | undefined => to && { name: to.name, points: Math.abs(to.points - from.points) }
 
@@ -91,38 +89,36 @@ function standing(rows: RankLine[] | undefined): Standing | undefined {
   return rows && at >= 0 ? { line: rows[at], ahead: gap(rows[at], rows[at - 1]), behind: gap(rows[at], rows[at + 1]) } : undefined
 }
 
-/** Les deux derniers relevés (peu importe l'ordre) → ce que l'onglet affiche ; null sans relevé. */
-export function rankingsView(snapshots: RankingsSnapshot[], myName?: string): RankingsView | null {
-  const [now, before] = [...snapshots].sort((a, b) => (a.date < b.date ? 1 : -1))
-  if (!now) return null
-  const me = myName?.trim().toLowerCase()
-  const members = lines(now.members, before?.members, (r) => key(r) === me)
-  const isUs = (r: RankRow) => r.abbr === US
-  const franchises = lines(now.franchises, before?.franchises, isUs)
-  const eastNow = eastOf(now.franchises)
-  const east = eastNow && lines(eastNow, eastOf(before?.franchises), isUs)
-  const usEast = standing(east)
-  const qualified = !!usEast && usEast.line.rank <= PLAYOFF_SPOTS
-  const limit = usEast && gap(usEast.line, east![qualified ? PLAYOFF_SPOTS : PLAYOFF_SPOTS - 1])
-  return {
-    date: now.date,
-    updatedAt: now.updatedAt,
-    since: before?.date,
-    members,
-    franchises,
-    east,
-    us: standing(franchises),
-    usEast,
-    playoffs: limit && { ...limit, in: qualified },
-  }
+/**
+ * Le relevé contient-il le classement de la Ligue ? Avant la version 1.8.0, il contenait à la place les comptes de franchise
+ * de TTFL (« 76ersFR »), dont les totaux comptent les bonus x2 et pas les confrontations gagnées.
+ */
+const isLigue = (rows: RankRow[]) => rows.length === 30 && rows.every((r) => r.abbr && r.name === TEAM_NAMES[r.abbr])
+
+const published = {
+  date: LIGUE_BASE.day,
+  rows: Object.entries(LIGUE_BASE.points).map(([abbr, points]): RankRow => ({ name: TEAM_NAMES[abbr], rank: 0, points, abbr })),
 }
 
-/** Les équipes affichées avant « Voir les 30 équipes » : la nôtre et ses voisines, toujours `2 × around + 1` lignes. */
-export function aroundUs(franchises: RankLine[], around = 2): RankLine[] {
-  const size = 2 * around + 1
-  const at = Math.max(0, franchises.findIndex((r) => r.ours))
-  const from = Math.max(0, Math.min(at - around, franchises.length - size))
-  return franchises.slice(from, from + size)
+/** Les derniers relevés (peu importe l'ordre) → ce que l'onglet affiche. */
+export function rankingsView(snapshots: RankingsSnapshot[], myName?: string): RankingsView {
+  const latest = [...snapshots].sort((a, b) => (a.date < b.date ? 1 : -1))
+  const me = myName?.trim().toLowerCase()
+  const [now, before] = latest.filter((s) => s.members.length > 0)
+
+  // Le classement publié repris dans l'appli l'emporte sur un relevé de la même nuit ou d'avant.
+  const nights = [...latest.filter((s) => s.date > published.date && isLigue(s.franchises)).map((s) => ({ date: s.date, rows: s.franchises })), published]
+  const [ligue, previous] = nights as [typeof published, (typeof published)?]
+  const isUs = (r: RankRow) => r.abbr === US
+  const side = (east: boolean) => lines(conference(ligue.rows, east), previous && conference(previous.rows, east), isUs)
+  const east = side(true)
+  const us = standing(east)
+  const qualified = !!us && us.line.rank <= PLAYOFF_SPOTS
+  const limit = us && gap(us.line, east[qualified ? PLAYOFF_SPOTS : PLAYOFF_SPOTS - 1])
+  return {
+    individual: now && { date: now.date, since: before?.date, updatedAt: now.updatedAt, rows: lines(now.members, before?.members, (r) => key(r) === me) },
+    ligue: { date: ligue.date, since: previous?.date, east, west: side(false), us, playoffs: limit && { ...limit, in: qualified } },
+  }
 }
 
 const nf = new Intl.NumberFormat('fr-FR')

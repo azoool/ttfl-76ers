@@ -1096,7 +1096,7 @@ describe('classements', () => {
     expect(w.sent).toHaveLength(1)
     expect(w.sent[0]).toMatchObject({ p_token: TOKEN, p_date: D })
     expect(w.sent[0].p_members[0]).toEqual({ name: 'Alice', rank: 1189, points: 2030 })
-    expect(w.sent[0].p_franchises[1]).toEqual({ name: '76ersFR', rank: 2, points: 18140, abbr: 'PHI' })
+    expect(w.sent[0].p_franchises).toEqual([]) // nuit d'avant le classement de Ligue publié : rien à calculer
     await pass(paris('07:45'))
     expect(w.sent).toHaveLength(1) // rien n'a rebougé : vérifié, terminé
     const read = w.pages.length
@@ -1116,7 +1116,7 @@ describe('classements', () => {
     await pass(paris('07:30'))
     w.extra = 12
     await pass(paris('07:45'))
-    expect(w.sent.map((s) => s.p_franchises[1].points)).toEqual([18140, 18152])
+    expect(w.sent).toHaveLength(2)
     expect(get().rankings.finished).toBe(false)
     await pass(paris('08:00'))
     expect(w.sent).toHaveLength(2)
@@ -1255,6 +1255,148 @@ describe('classements', () => {
     }
     expect(logs.length).toBeGreaterThan(2)
     expect(logs.join('\n')).not.toMatch(/SECRET/)
+  })
+
+  describe('Ligue des Franchises', () => {
+    const { FRANCHISES, LIGUE_BASE } = termux
+    const N = '2026-12-30'
+    const morning = (hhmm: string, date = '2026-12-31') => paris(hhmm, date)
+    const abbrs = Object.keys(FRANCHISES)
+
+    /** 30 comptes à 400 points la nuit ; les 76ers : 450 affichés dont un bonus x2 sur 50 points. */
+    function ligueWorld() {
+      const w = { counted: 0, scores: true, down: [] as string[], noGames: [] as string[], games: [['SAC', 'PHI'], ['BOS', 'NY']], pages: 0, sent: [] as any[], roster: 0 }
+      const shown = (a: string) => (a === 'PHI' ? 450 : 400)
+      const fetchImpl = async (url: string, init: { body?: string }) => {
+        const u = new URL(url)
+        if (u.host === 'site.api.espn.com') {
+          const d = u.searchParams.get('dates')!
+          const events = w.noGames.includes(d) ? [] : w.games.map((g) => ({ season: { type: 2 }, status: { type: { state: 'post', name: 'STATUS_FINAL' } }, competitions: [{ competitors: g.map((abbreviation) => ({ team: { abbreviation } })) }] }))
+          return new Response(JSON.stringify({ events }), { status: 200 })
+        }
+        if (u.host.endsWith('supabase.co')) {
+          w.sent.push(JSON.parse(init.body!))
+          return new Response('{}', { status: 200 })
+        }
+        const tpl = u.searchParams.get('tpl')
+        if (tpl === 'classementFranchise')
+          return new Response(franchisePage(abbrs.map((a, i) => ({ id: FRANCHISES[a][1], name: FRANCHISES[a][0], rank: i + 1, points: 20000 + w.counted * shown(a) + (a === 'PHI' ? w.roster : 0) }))), { status: 200 })
+        if (tpl === 'equipe') {
+          w.pages++
+          const a = abbrs.find((x) => String(FRANCHISES[x][1]) === u.searchParams.get('id'))!
+          if (w.down.includes(a)) return new Response('<html>Maintenance</html>', { status: 200 })
+          const last = !w.scores ? ['(0 pts)', '(0*2=0 pts)'] : a === 'PHI' ? ['Nikola Jokić (50*2=100 pts)', 'Tyrese Maxey (350 pts)'] : ['X (410 pts)', 'Y (-10 pts)']
+          const li = (n: string, t: string) => `<li class="member-item" data-sort-classement="5"><span class="rk-name"><a href="#">${n}</a></span><span class="rk-total">1 900 pts</span><span class="rk-lastpick">${t}</span></li>`
+          return new Response(`<div id="ranking-global">${li('Alice', last[0])}${li('Bob', last[1])}</div><div id="ranking-deck-current">${li('Alice', last[0])}</div>`, { status: 200 })
+        }
+        return new Response('<html>Accueil</html>', { status: 200 })
+      }
+      const n = notifier()
+      let state: Record<string, any> = { rankings: { day: '2026-12-29', finished: true, ref: { day: '2026-12-29', points: Object.fromEntries(abbrs.map((a) => [FRANCHISES[a][0], 20000])) } } }
+      const pass = async (now: Date) => {
+        const r = await termux.runRankings({ config: config(), state, fetchImpl, notify: n.notify, now, sleep: instant, pause: 0 })
+        state = JSON.parse(JSON.stringify(r.state)) // comme dans state.json
+      }
+      const gain = (abbr: string, i = w.sent.length - 1) => w.sent[i].p_franchises.find((f: any) => f.abbr === abbr).points - LIGUE_BASE.points[abbr]
+      return { w, pass, gain, notes: n.sent, get: () => state }
+    }
+
+    it('lit les points des derniers picks, avec et sans bonus', () => {
+      const li = (n: string, t: string) => `<li class="member-item"><span class="rk-name"><a>${n}</a></span><span class="rk-lastpick">${t}</span></li>`
+      const doc = parseHTML(`<ul>${li('A', 'Nikola Jokić (31*2=62 pts)')}${li('B', 'X (-3 pts)')}${li('B', 'X (-3 pts)')}${li('C', '')}</ul>`).document
+      expect(termux.lastPickPoints(doc)).toEqual({ shown: 59, base: 28 })
+    })
+
+    it('le gain du compte fait foi, sauf si un membre est arrivé ou parti', () => {
+      expect(termux.ligueScore({ shown: 450, base: 400 })).toBe(400)
+      expect(termux.ligueScore({ shown: 450, base: 400 }, 410)).toBe(360) // un membre sans pick, dont TTFL montre encore l'ancien
+      expect(termux.ligueScore({ shown: 450, base: 400 }, 2700)).toBe(400)
+    })
+
+    it('reproduit les confrontations du pick 66 : 100 points au vainqueur, 50 chacun à égalité', () => {
+      expect(termux.ligueNight({ SAC: 499, PHI: 522, TOR: 92, A: 300, B: 300 }, [['SAC', 'PHI'], ['A', 'B']])).toEqual({ SAC: 499, PHI: 622, TOR: 92, A: 350, B: 350 })
+    })
+
+    it('ajoute la nuit au classement publié, une seule fois, sans relire les 30 pages ensuite', async () => {
+      const { w, pass, gain, get } = ligueWorld()
+      await pass(morning('07:00'))
+      expect(w.sent).toHaveLength(0)
+      expect(w.pages).toBe(1) // TTFL pas à jour : seulement notre page
+      w.counted = 1
+      await pass(morning('07:15'))
+      expect(w.sent).toHaveLength(1)
+      expect(w.sent[0].p_date).toBe(N)
+      expect(w.sent[0].p_members).toHaveLength(2)
+      expect(w.sent[0].p_franchises).toHaveLength(30)
+      expect([gain('PHI'), gain('SAC')]).toEqual([450, 450]) // 400 partout sans les x2 : égalité
+      expect([gain('BOS'), gain('LAL')]).toEqual([450, 400])
+      const read = w.pages
+      await pass(morning('07:30'))
+      expect(w.sent).toHaveLength(1)
+      expect(w.pages).toBe(read + 1)
+      expect(get().rankings.finished).toBe(true)
+    })
+
+    it('les nuits s’additionnent, un jour sans match ne compte pas', async () => {
+      const { w, pass, gain } = ligueWorld()
+      w.noGames = ['20261231']
+      w.counted = 1
+      await pass(morning('07:15'))
+      await pass(morning('07:30'))
+      await pass(morning('07:15', '2027-01-01'))
+      w.counted = 2
+      await pass(morning('07:15', '2027-01-02'))
+      expect(w.sent).toHaveLength(2)
+      expect([gain('LAL'), gain('PHI')]).toEqual([800, 900])
+    })
+
+    it('page illisible : les membres partent quand même, la Ligue est retentée au passage suivant', async () => {
+      const { w, pass, gain, get } = ligueWorld()
+      w.counted = 1
+      w.down = ['UTAH']
+      await pass(morning('07:15'))
+      expect(w.sent[0].p_members).toHaveLength(2)
+      expect(w.sent[0].p_franchises).toEqual([])
+      w.down = []
+      await pass(morning('07:30'))
+      expect(w.sent).toHaveLength(2)
+      expect(gain('LAL')).toBe(400)
+      expect(get().rankings.finished).toBe(true)
+    })
+
+    it('scores jamais affichés : quatre essais, puis on s’arrête sans classement faux', async () => {
+      const { w, pass, get } = ligueWorld()
+      w.counted = 1
+      w.scores = false
+      for (const t of ['07:15', '07:30', '07:45', '08:00', '08:15', '08:30']) await pass(morning(t))
+      expect(w.sent.every((s) => s.p_franchises.length === 0)).toBe(true)
+      expect(get().rankings.finished).toBe(true)
+      expect(w.pages).toBeLessThanOrEqual(5 * 31)
+    })
+
+    it('une relecture ratée n’efface pas le classement déjà calculé', async () => {
+      const { w, pass, gain } = ligueWorld()
+      w.counted = 1
+      await pass(morning('07:15'))
+      w.roster = 3 // TTFL corrige un score
+      w.down = ['UTAH']
+      await pass(morning('07:30'))
+      expect(w.sent).toHaveLength(2)
+      expect(gain('PHI')).toBe(450)
+    })
+
+    it('nuit manquée : prévient une fois et n’envoie plus de classement de Ligue, les membres continuent', async () => {
+      const { w, pass, notes } = ligueWorld()
+      w.counted = 2
+      for (const d of ['2027-01-01', '2027-01-02']) {
+        await pass(morning('12:15', d))
+        await pass(morning('12:30', d))
+        w.counted++
+      }
+      expect(w.sent.length).toBeGreaterThanOrEqual(2)
+      expect(w.sent.every((s) => s.p_members.length === 2 && s.p_franchises.length === 0)).toBe(true)
+      expect(notes.filter((n) => n.title === 'Ligue des Franchises')).toHaveLength(1)
+    })
   })
 
   it('la tâche planifiée relève aussi les classements', async () => {

@@ -167,7 +167,10 @@ export async function fetchOpponentPicks(teamId: string, date: string): Promise<
   return { opponent: rows[0].opponent, picks: rows.map(({ member, player, x2 }) => ({ member, player, x2 })) }
 }
 
-/** Les deux derniers classements relevés sur TTFL : le deuxième sert à montrer les places gagnées ou perdues. */
+/**
+ * Les derniers classements relevés : le précédent sert à montrer les places gagnées ou perdues. Une semaine, parce que celui de
+ * la Ligue des Franchises peut manquer certaines nuits.
+ */
 export async function fetchRankings(teamId: string): Promise<RankingsSnapshot[]> {
   const sb = await ready()
   const res = await sb
@@ -175,7 +178,7 @@ export async function fetchRankings(teamId: string): Promise<RankingsSnapshot[]>
     .select('date, members, franchises, updated_at')
     .eq('team_id', teamId)
     .order('date', { ascending: false })
-    .limit(2)
+    .limit(7)
   if (res.error) throw res.error
   const rows = res.data as { date: string; members: RankRow[]; franchises: RankRow[]; updated_at: string }[]
   return rows.map(({ date, members, franchises, updated_at }) => ({ date, members, franchises, updatedAt: updated_at }))

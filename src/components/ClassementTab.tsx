@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { useRankings } from '../hooks/useRankings'
 import { formatDayFr } from '../lib/dates'
 import { plural } from '../lib/format'
-import { aroundUs, formatPoints, franchiseLogo, ordinal, PLAYOFF_SPOTS, rankingsView, type RankingsView, type RankLine, type Standing } from '../lib/rankings'
+import { LIGUE_BASE } from '../lib/ligueBase'
+import { formatPoints, franchiseLogo, ordinal, PLAYIN_SPOTS, PLAYOFF_SPOTS, rankingsView, type RankingsView, type RankLine, type Standing } from '../lib/rankings'
 import { describeWhen } from '../lib/team'
 import { Icon } from './Icon'
 
@@ -38,10 +39,10 @@ function Move({ move }: { move?: number }) {
 }
 
 /** Un classement : place, nom, évolution, points. */
-const RankList = ({ rows, logos, cut }: { rows: RankLine[]; logos?: boolean; /** place après laquelle un trait sépare les qualifiés */ cut?: number }) => (
+const RankList = ({ rows, logos, cuts }: { rows: RankLine[]; logos?: boolean; /** places après lesquelles tracer un trait */ cuts?: number[] }) => (
   <ul className="rank-list">
     {rows.map((r) => (
-      <li key={r.name} className={`rank-row${logos ? ' logos' : ''}${r.ours ? ' ours' : ''}${r.rank === cut ? ' cut' : ''}`}>
+      <li key={r.name} className={`rank-row${logos ? ' logos' : ''}${r.ours ? ' ours' : ''}${cuts?.includes(r.rank) ? ' cut' : ''}`}>
         <span className="rank-pos">{ordinal(r.rank)}</span>
         {logos && <span className="rank-logo">{r.abbr && <img src={franchiseLogo(r.abbr)} alt="" width={24} height={24} loading="lazy" />}</span>}
         <span className="rank-name">{r.name}</span>
@@ -64,64 +65,60 @@ function gapText(us: Standing): string {
   return text && `${text[0].toUpperCase()}${text.slice(1)}.`
 }
 
-/** « Les 8 premiers font les playoffs : 1 040 pts d'avance sur Hawks FR, 9e. » */
-const playoffsText = ({ in: qualified, name, points }: NonNullable<RankingsView['playoffs']>): string =>
-  `Les ${PLAYOFF_SPOTS} premiers font les playoffs : ${formatPoints(points)} pts ${qualified ? `d’avance sur ${name}, ${ordinal(PLAYOFF_SPOTS + 1)}` : `de retard sur ${name}, ${ordinal(PLAYOFF_SPOTS)}`}.`
+/** « Zone playoffs (6 premiers) : 450 pts de retard sur Bucks, 6e. » */
+const playoffsText = ({ in: qualified, name, points }: NonNullable<RankingsView['ligue']['playoffs']>): string =>
+  `Zone playoffs (${PLAYOFF_SPOTS} premiers) : ${formatPoints(points)} pts ${qualified ? `d’avance sur ${name}, ${ordinal(PLAYOFF_SPOTS + 1)}` : `de retard sur ${name}, ${ordinal(PLAYOFF_SPOTS)}`}.`
 
-function Rankings({ view }: { view: RankingsView }) {
-  const [all, setAll] = useState(false)
-  const [conference, setConference] = useState(false)
-  const { members, franchises, since, east, playoffs } = view
-  const inEast = conference && !!east
-  const us = inEast ? view.usEast : view.us
-  const shown = inEast ? east : all ? franchises : aroundUs(franchises)
+const arrows = (since?: string) => (since ? ` Flèches : places gagnées ou perdues depuis la nuit du ${day(since)}` : '')
+
+/** Classement individuel : la place de chaque membre parmi tous les joueurs TTFL. */
+const Individual = ({ data }: { data: NonNullable<RankingsView['individual']> }) => (
+  <section className="card rank">
+    <h2>Classement individuel</h2>
+    <p className="rank-note">Place parmi tous les joueurs TTFL, après la nuit du {day(data.date)}</p>
+    <RankList rows={data.rows} />
+    <p className="rank-foot">
+      Relevé {describeWhen(data.updatedAt)}.{arrows(data.since)}
+    </p>
+  </section>
+)
+
+/** Classement de la Ligue des Franchises, par conférence comme @LigueTTFL le publie. */
+function Ligue({ data }: { data: RankingsView['ligue'] }) {
+  const [west, setWest] = useState(false)
+  const { us, playoffs } = data
   return (
-    <>
-      <section className="card rank">
-        <h2>Classement individuel</h2>
-        <p className="rank-note">Place parmi tous les joueurs TTFL, après la nuit du {day(view.date)}</p>
-        {members.length > 0 ? <RankList rows={members} /> : <p className="rank-note">Pas encore reçu pour cette nuit.</p>}
-      </section>
-
-      <section className="card rank">
-        <h2>Ligue des Franchises</h2>
-        {east && (
-          <div className="views" role="group" aria-label="Classement à afficher">
-            <button type="button" aria-pressed={!inEast} onClick={() => setConference(false)}>
-              Toute la ligue
-            </button>
-            <button type="button" aria-pressed={inEast} onClick={() => setConference(true)}>
-              Conférence Est
-            </button>
+    <section className="card rank">
+      <h2>Ligue des Franchises</h2>
+      <p className="rank-note">Après la nuit du {day(data.date)}</p>
+      {us && (
+        <div className="rank-us">
+          <strong>{ordinal(us.line.rank)}</strong>
+          <div>
+            <span>{us.line.name}, à l’Est</span>
+            <p className="rank-note">{gapText(us)}</p>
           </div>
-        )}
-        {us && (
-          <div className="rank-us">
-            <strong>{ordinal(us.line.rank)}</strong>
-            <div>
-              <span>
-                {us.line.name}, {inEast ? 'à l’Est' : `sur ${franchises.length} équipes`}
-              </span>
-              <p className="rank-note">{gapText(us)}</p>
-            </div>
-          </div>
-        )}
-        {inEast && playoffs && <p className="rank-note">{playoffsText(playoffs)}</p>}
-        {franchises.length > 0 ? (
-          <RankList rows={shown} logos cut={inEast ? PLAYOFF_SPOTS : undefined} />
-        ) : (
-          <p className="rank-note">Pas encore reçu pour cette nuit.</p>
-        )}
-        {!inEast && franchises.length > shown.length && (
-          <button type="button" className="link leader-more" onClick={() => setAll(true)}>
-            Voir les {franchises.length} équipes
-          </button>
-        )}
-        <p className="rank-foot">
-          Relevé {describeWhen(view.updatedAt)}.{since && ` Flèches : places gagnées ou perdues depuis la nuit du ${day(since)}`}
-        </p>
-      </section>
-    </>
+        </div>
+      )}
+      {playoffs && <p className="rank-note">{playoffsText(playoffs)}</p>}
+      <div className="views" role="group" aria-label="Conférence à afficher">
+        <button type="button" aria-pressed={!west} onClick={() => setWest(false)}>
+          Conférence Est
+        </button>
+        <button type="button" aria-pressed={west} onClick={() => setWest(true)}>
+          Conférence Ouest
+        </button>
+      </div>
+      <RankList rows={west ? data.west : data.east} logos cuts={[PLAYOFF_SPOTS, PLAYIN_SPOTS]} />
+      <p className="rank-foot">
+        D’après le classement de{' '}
+        <a href="https://x.com/LigueTTFL" target="_blank" rel="noreferrer">
+          @LigueTTFL
+        </a>
+        {data.date > LIGUE_BASE.day && `, publié après la nuit du ${day(LIGUE_BASE.day)} puis complété chaque matin`} : scores sans les
+        bonus x2, plus 100 pts par confrontation gagnée.{arrows(data.since)}
+      </p>
+    </section>
   )
 }
 
@@ -138,11 +135,11 @@ function TeamRankings({ teamId, myName }: { teamId: string; myName?: string }) {
           </button>
         </div>
       )}
-      {view ? (
-        <Rankings view={view} />
+      {view.individual ? (
+        <Individual data={view.individual} />
       ) : outdated ? (
         <section className="card">
-          <h2>Classement</h2>
+          <h2>Classement individuel</h2>
           <div className="notice warn">
             La base n’est pas à jour : relance le fichier <code>supabase/schema.sql</code> dans Supabase (SQL Editor → New query →
             Run), puis reviens ici.
@@ -150,7 +147,7 @@ function TeamRankings({ teamId, myName }: { teamId: string; myName?: string }) {
         </section>
       ) : snapshots ? (
         <section className="card">
-          <h2>Classement</h2>
+          <h2>Classement individuel</h2>
           <p>
             Aucun classement reçu pour le moment. Le matin, à partir de 7 h, le relevé automatique (version Android, onglet Équipe)
             regarde toutes les 15 min si TTFL a mis à jour les classements, puis les envoie ici.
@@ -163,17 +160,18 @@ function TeamRankings({ teamId, myName }: { teamId: string; myName?: string }) {
           </section>
         )
       )}
+      <Ligue data={view.ligue} />
     </>
   )
 }
 
-/** L'onglet « Classement » : la place de chaque membre au général, et celle de l'équipe dans la Ligue des Franchises. */
+/** L'onglet « Classement » : la place de chaque membre au général, et le classement de la Ligue des Franchises, sans lien entre les deux. */
 export function ClassementTab({ teamId, myName, goTeam }: Props) {
   if (teamId) return <TeamRankings key={teamId} teamId={teamId} myName={myName} />
   return (
     <section className="card">
       <h2>Classement</h2>
-      <p>Crée ou rejoins ton équipe pour voir la place de chaque membre et celle de l’équipe, mises à jour chaque matin.</p>
+      <p>Crée ou rejoins ton équipe pour voir la place de chaque membre et le classement de la Ligue des Franchises, mis à jour chaque matin.</p>
       <button type="button" className="btn primary" onClick={goTeam}>
         Aller à l’onglet Équipe
       </button>
