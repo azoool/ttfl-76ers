@@ -6,6 +6,7 @@ import {
   friendlyError,
   inviteUrl,
   isMissingFunction,
+  isMissingTable,
   normalizeCode,
   parseRoute,
   splitPreviewMembers,
@@ -16,6 +17,7 @@ describe('parseRoute', () => {
     expect(parseRoute('#/dispos')).toEqual({ tab: 'dispos' })
     expect(parseRoute('#/equipe')).toEqual({ tab: 'equipe' })
     expect(parseRoute('#/installer')).toEqual({ tab: 'installer' })
+    expect(parseRoute('#/classement')).toEqual({ tab: 'classement' })
   })
   it('retombe sur Disponibles pour une adresse inconnue ou vide', () => {
     expect(parseRoute('')).toEqual({ tab: 'dispos' })
@@ -138,5 +140,14 @@ describe('isMissingFunction', () => {
     expect(isMissingFunction({ message: 'Could not find the function public.sync_status(p_team) in the schema cache' })).toBe(true)
     expect(isMissingFunction({ code: '42501', message: 'Accès refusé' })).toBe(false)
     expect(isMissingFunction(new TypeError('Failed to fetch'))).toBe(false)
+  })
+})
+
+describe('isMissingTable', () => {
+  it('reconnaît une base pas encore mise à jour, pas une panne', () => {
+    expect(isMissingTable({ code: 'PGRST205', message: "Could not find the table 'public.rankings' in the schema cache" })).toBe(true)
+    expect(isMissingTable({ code: '42P01', message: 'relation "public.rankings" does not exist' })).toBe(true)
+    expect(isMissingTable(new TypeError('Failed to fetch'))).toBe(false)
+    expect(isMissingTable({ code: '42501', message: 'permission denied' })).toBe(false)
   })
 })

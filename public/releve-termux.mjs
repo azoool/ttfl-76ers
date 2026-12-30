@@ -5,9 +5,10 @@
 // Ce que ça fait, en arrière-plan, une fois par jour : se connecte à TTFL avec les deux cookies « se souvenir de moi »
 // de TON compte, lit la page équipe, le profil de chaque coéquipier (ses 5 derniers picks), ton profil et ton historique,
 // envoie les picks PASSÉS à l'appli d'équipe, puis te notifie : relevé fait, ou pourquoi il a échoué.
+// Le matin, il regarde aussi toutes les 15 min si TTFL a mis à jour les classements, et les envoie une fois que c'est fait.
 //
 // Ce qu'il ne fait pas : aucun mot de passe n'est saisi, aucun captcha n'est contourné (la connexion avec captcha reste
-// celle de ton navigateur), et rien ne quitte ton téléphone en dehors des picks envoyés à l'appli.
+// celle de ton navigateur), et rien ne quitte ton téléphone en dehors des picks et des classements envoyés à l'appli.
 // Les cookies et le code de synchronisation sont gardés dans config.json, lisible par toi seul (chmod 600).
 // ⚠️ Les cookies TTFLmail / TTFLhash équivalent à ton identifiant TTFL : ne les partage avec personne.
 //
@@ -20,7 +21,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.6.1'
+export const VERSION = '1.7.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -35,6 +36,9 @@ const JOB_ID = 76
 // Le programme décide lui-même s'il y a quelque chose à faire ; sans rien à faire, il ne touche pas au réseau.
 const JOB_PERIOD_MS = 3 * 3_600_000 // relevé du matin seul
 export const JOB_PERIOD_NIGHT_MS = 30 * 60_000 // avec le relevé de la nuit : un passage toutes les 30 min
+export const JOB_PERIOD_RANKINGS_MS = 15 * 60_000 // avec les classements : toutes les 15 min, le minimum d'Android
+/** Écart minimal entre deux essais d'un même relevé de picks (une douzaine de pages) : il garde son rythme de 30 min. */
+const RETRY_GAP_MS = 20 * 60_000
 const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
 /**
  * Le relevé de la nuit n'a lieu que dans les 8 h qui suivent l'affichage des picks (minuit). Tant que les picks ne sont pas là,
@@ -51,6 +55,13 @@ export const NIGHT_DELAY_MS = 3 * 60_000
 export const NIGHT_WAIT_MAX_MS = 90 * 60_000
 /** Si TTFL ne montre encore aucun pick, deuxième essai 7 min plus tard, pendant la même attente. */
 export const NIGHT_RETRY_MS = 7 * 60_000
+/** Classements : cherchés de 7 h (les matchs de la nuit finissent vers cette heure-là) à 20 h, heure de Paris. */
+const RANKINGS_FROM_HOUR = 7
+const RANKINGS_TO_HOUR = 20
+/** Une page illisible ou un refus ne doit pas faire interroger TTFL toute la journée : 8 échecs, puis on attend demain. */
+const RANKINGS_MAX_FAILS = 8
+/** Points gagnés en une nuit par un compte de franchise (10 picks) : bien plus que 50 ; une correction de score, bien moins. */
+const NIGHT_MIN_GAIN = 50
 const REMEMBER_COOKIES = ['TTFLmail', 'TTFLhash']
 /** Franchise NBA de l'équipe : son adversaire du soir donne l'équipe TTFL adverse. */
 const OWN_FRANCHISE = 'PHI'
@@ -346,14 +357,18 @@ export function parisParts(now = new Date()) {
   return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) }
 }
 
+/** Dernier essai (ISO) à moins de `gap` ms ? */
+const tooSoon = (at, now, gap) => !!at && now.getTime() - Date.parse(at) < gap
+
 /** Une fois par jour, après l'heure choisie, avec au plus 3 essais par jour ; `force` ignore ces règles. */
-export function shouldRun({ state = {}, now = new Date(), afterHour = 9, maxAttempts = 3, force = false }) {
+export function shouldRun({ state = {}, now = new Date(), afterHour = 9, maxAttempts = 3, force = false, gap = 0 }) {
   if (force) return { run: true }
   const { day, hour } = parisParts(now)
   if (state.lastOk === day) return { run: false, reason: 'déjà fait aujourd’hui' }
   if (hour < afterHour) return { run: false, reason: `pas avant ${afterHour} h` }
   const attempts = state.attempts && state.attempts.day === day ? state.attempts.n : 0
   if (attempts >= maxAttempts) return { run: false, reason: 'trop d’échecs aujourd’hui, nouvel essai demain' }
+  if (attempts > 0 && tooSoon(state.triedAt, now, gap)) return { run: false, reason: 'échec il y a peu, nouvel essai au prochain passage' }
   return { run: true }
 }
 
@@ -407,11 +422,11 @@ async function fetchStarts(day, fetchImpl) {
  * La nuit à relever : le dernier jour de deck dont la fermeture est passée depuis moins de 8 h, tant qu'elle n'est pas
  * faite. Le réseau (ESPN, pour connaître les coups d'envoi) n'est consulté que quand une fermeture est possible :
  * la veille avant 6 h, ou aujourd'hui après 12 h ; la réponse est gardée dans l'état. Sinon : aucun accès réseau.
- * `force` ignore ces limites. Renvoie { target, wait, deadlines } (`deadlines` : ce qu'on vient d'apprendre).
+ * `gap` : écart minimal (ms) avec l'essai précédent. `force` ignore ces limites. Renvoie { target, wait, deadlines } (`deadlines` : ce qu'on vient d'apprendre).
  * `target` n'est donné qu'à partir de 00:03 ; avant, si elle est proche (moins de 90 min),
  * `wait` = { day, deadline, until } dit jusqu'à quand attendre sur place.
  */
-export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fetch, force = false }) {
+export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fetch, force = false, gap = 0 }) {
   const { day: today, hour } = parisParts(now)
   const known = state.deadlines || {}
   const learned = {}
@@ -441,7 +456,8 @@ export async function nightTarget({ state = {}, now = new Date(), fetchImpl = fe
     // C'est la dernière fermeture passée : soit elle reste à relever, soit il n'y a rien à faire.
     const done = state.night && state.night.day === day ? state.night : { day, attempts: 0, finished: false }
     const over = done.finished || done.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - picksShownAt(day) > NIGHT_WINDOW_MS
-    return { target: over && !force ? null : { day, deadline: iso, attempts: done.attempts }, deadlines: learned }
+    const wait = over || (done.attempts > 0 && tooSoon(done.at, now, gap))
+    return { target: wait && !force ? null : { day, deadline: iso, attempts: done.attempts }, deadlines: learned }
   }
   return { target: null, deadlines: learned }
 }
@@ -467,14 +483,22 @@ export function daysLeft(expiresAt, now = new Date()) {
   return Number.isNaN(t) ? undefined : Math.ceil((t - now.getTime()) / 86_400_000)
 }
 
+/** Les cookies « se souvenir de moi » du pot, à garder (TTFL peut les renouveler), et leur expiration si TTFL l'a annoncée. */
+function renewedCookies(jar) {
+  const cookies = {}
+  for (const name of REMEMBER_COOKIES) if (jar.get(name)) cookies[name] = jar.get(name)
+  const announced = REMEMBER_COOKIES.map((n) => jar.expiry(n)).filter(Boolean)
+  return { cookies, cookieExpiresAt: announced.length ? new Date(Math.min(...announced)).toISOString().slice(0, 10) : undefined }
+}
+
 /**
  * Un passage : décide s'il faut relever (relevé du matin, ou relevé de la nuit à 00:03),
  * relève, envoie, puis notifie. Ne lève jamais d'erreur : tout est dans le résultat.
  * Renvoie le nouvel état, et les cookies « se souvenir de moi » éventuellement renouvelés par TTFL.
  */
-export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, notify, now = new Date(), force = false, sleep, pause, log = () => {} }) {
-  const daily = shouldRun({ state, now, afterHour: config.afterHour ?? 9, force })
-  const plan = config.night === false ? { target: null, deadlines: {} } : await nightTarget({ state, now, fetchImpl, force })
+export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, notify, now = new Date(), force = false, gap = 0, sleep, pause, log = () => {} }) {
+  const daily = shouldRun({ state, now, afterHour: config.afterHour ?? 9, force, gap })
+  const plan = config.night === false ? { target: null, deadlines: {} } : await nightTarget({ state, now, fetchImpl, force, gap })
   const target = plan.target
   const known = withDeadlines(state, plan.deadlines)
   if (!daily.run && !target) {
@@ -484,7 +508,7 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
 
   const { day } = parisParts(now)
   const attempts = daily.run ? { day, n: (state.attempts && state.attempts.day === day ? state.attempts.n : 0) + 1 } : state.attempts
-  const night = target ? { day: target.day, attempts: target.attempts + 1, finished: false } : state.night
+  const night = target ? { day: target.day, attempts: target.attempts + 1, finished: false, at: now.toISOString() } : state.night
   const lastNightTry =
     !!target && (night.attempts >= NIGHT_MAX_ATTEMPTS || now.getTime() - picksShownAt(target.day) > NIGHT_WINDOW_MS - JOB_PERIOD_NIGHT_MS)
   const jar = createJar(config.cookies)
@@ -529,8 +553,6 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
     }
     log(`Relevé fait${daily.run ? '' : ' (nuit)'} : ${picks} pick(s) mis à jour, ${result.members ?? '?'} membre(s)${target ? `, nuit du ${target.day} : ${got} pick(s) visible(s)` : ''}${opp && !opp.none ? `, ${opp.opponent} : ${opp.found} pick(s)` : ''}.`)
 
-    const cookies = {}
-    for (const name of REMEMBER_COOKIES) if (jar.get(name)) cookies[name] = jar.get(name)
     return {
       ran: true,
       ok: true,
@@ -538,19 +560,232 @@ export async function runOnce({ config, state = {}, parsers, fetchImpl = fetch, 
       state: {
         ...known,
         ...(daily.run ? { lastOk: day, attempts: { day, n: 0 }, lastResult: { at: now.toISOString(), picks } } : {}),
-        ...(target ? { night: { ...night, finished: nightDone, found: got, at: now.toISOString() } } : {}),
+        ...(target ? { night: { ...night, finished: nightDone, found: got } } : {}),
       },
-      cookies,
-      cookieExpiresAt: announced.length ? new Date(expiresAt).toISOString().slice(0, 10) : undefined,
+      ...renewedCookies(jar),
     }
   } catch (e) {
     log(`Échec${daily.run ? '' : ' (nuit)'} : ${(e && e.message) || e}`)
     // Un échec de nuit n'est signalé qu'au dernier essai : le relevé du matin dira la même chose, sans réveiller personne.
     if (daily.run) await notify({ title: 'Relevé TTFL ✘', content: explain(e), bad: true })
     else if (lastNightTry) await notify({ title: 'Relevé de la nuit ✘', content: explain(e), quiet: true })
-    return { ran: true, ok: false, wait: plan.wait, state: { ...known, ...(daily.run ? { attempts } : {}), ...(target ? { night } : {}) }, error: e }
+    return { ran: true, ok: false, wait: plan.wait, state: { ...known, ...(daily.run ? { attempts, triedAt: now.toISOString() } : {}), ...(target ? { night } : {}) }, error: e }
   }
 }
+
+// ───────────────────────── Classements : toutes les 15 min le matin, jusqu'à la mise à jour de TTFL ─────────────────────────
+
+const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '')
+
+/** « 17 960 pts » → 17960 ; « 244 » → 244 ; « – » ou vide → null. */
+function wholeNumber(text) {
+  const digits = String(text || '').replace(/\D/g, '')
+  return digits && digits.length <= 7 ? Number(digits) : null
+}
+
+/**
+ * Classement général individuel de chaque membre, sur la page de l'équipe (liste « Général ») : sa place parmi tous les
+ * joueurs de TTFL et ses points. Les autres listes de la page (deck, mois) redonnent les mêmes membres : ignorées.
+ */
+export function readMemberRankings(doc) {
+  const scope = doc.getElementById('ranking-global') || doc
+  const out = []
+  const seen = new Set()
+  for (const li of scope.querySelectorAll('li.member-item')) {
+    const name = textOf(li.querySelector('.rk-name a'))
+    const total = li.querySelector('.rk-total')
+    if (!name || !total || seen.has(name.toLowerCase())) continue
+    seen.add(name.toLowerCase())
+    out.push({ name, rank: wholeNumber(li.getAttribute('data-sort-classement')) || wholeNumber(textOf(li.querySelector('.rk-pos'))) || null, points: wholeNumber(total.textContent) })
+  }
+  return out
+}
+
+/** Page « Comptes de franchise » : place et points des 30 comptes, avec le sigle NBA de ceux que l'on connaît. */
+export function readFranchiseRankings(doc) {
+  const abbrs = Object.fromEntries(Object.entries(FRANCHISES).map(([abbr, [, id]]) => [id, abbr]))
+  const rows = [...doc.querySelectorAll('table tr')]
+  const header = rows.length ? [...rows[0].children].map(textOf) : []
+  const column = (pattern, fallback) => {
+    const i = header.findIndex((h) => pattern.test(h))
+    return i < 0 ? fallback : i
+  }
+  const iRank = column(/^pos/i, 0)
+  const iPoints = column(/^pts/i, 1)
+  const out = []
+  for (const tr of rows) {
+    const link = [...tr.querySelectorAll('a')].find((a) => /[?&]tpl=equipe\b/.test(a.getAttribute('href') || '') && textOf(a))
+    const id = link && /[?&]id=(\d+)/.exec(link.getAttribute('href'))
+    const cells = [...tr.children]
+    const rank = wholeNumber(textOf(cells[iRank]))
+    const points = wholeNumber(textOf(cells[iPoints]))
+    if (!id || !rank || points === null) continue
+    const abbr = abbrs[Number(id[1])]
+    out.push({ name: textOf(link), rank, points, ...(abbr ? { abbr } : {}) })
+  }
+  return out
+}
+
+/** Ouvre la session TTFL, puis lit les deux pages de classement. */
+async function readRankings({ jar, fetchImpl }, { pause = 600, sleep = defaultSleep } = {}) {
+  const get = async (query) => parseHTML((await ttflFetch(`${TTFL}/${query}`, { jar, fetchImpl })).html).document
+  await ttflFetch(`${TTFL}/`, { jar, fetchImpl })
+  await sleep(pause)
+  const teamDoc = await get(`?tpl=equipe&id=${FRANCHISES[OWN_FRANCHISE][1]}`)
+  // Sans session, TTFL affiche la page de connexion : aucun membre n'apparaît.
+  if (!teamDoc.querySelector('li.member-item')) throw new SessionExpired()
+  const members = readMemberRankings(teamDoc)
+  if (!members.length) throw new Error('Le classement des membres est illisible sur la page équipe.')
+  await sleep(pause)
+  const franchises = readFranchiseRankings(await get('?tpl=classementFranchise'))
+  if (!franchises.length) throw new Error('Le classement des comptes de franchise est illisible.')
+  return { members, franchises }
+}
+
+/** Les classements comptent-ils une nuit de plus ? Oui quand au moins la moitié des comptes ont gagné les points d'une soirée. */
+export function nightCounted(before, after) {
+  const names = Object.keys(after).filter((n) => n in before)
+  return names.length > 0 && names.filter((n) => after[n] - before[n] >= NIGHT_MIN_GAIN).length * 2 >= names.length
+}
+
+/** La plupart des comptes ont perdu des points : nouvelle saison, les anciens totaux ne servent plus de repère. */
+const seasonRestarted = (before, after) => nightCounted(after, before)
+
+/**
+ * Les matchs d'un jour de deck : 'none' (aucun match qui compte : ni présaison, ni All-Star Game, ni match reporté),
+ * 'playing' (pas tous finis) ou 'over'.
+ */
+async function nightGames(day, fetchImpl) {
+  const res = await fetchImpl(`${ESPN_SCOREBOARD}?dates=${day.replaceAll('-', '')}`, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } })
+  if (!res.ok) throw new Error(`ESPN a répondu ${res.status}`)
+  const events = ((await res.json()).events || []).filter((e) => {
+    const type = e.competitions && e.competitions[0] && e.competitions[0].type
+    const status = e.status && e.status.type && e.status.type.name
+    return !(e.season && e.season.type === 1) && !(type && type.abbreviation === 'ALLSTAR') && status !== 'STATUS_POSTPONED' && status !== 'STATUS_CANCELED'
+  })
+  if (!events.length) return 'none'
+  return events.every((e) => !e.status || !e.status.type || e.status.type.state === 'post') ? 'over' : 'playing'
+}
+
+/** Envoi des classements à l'appli d'équipe (fonction sync_rankings de Supabase). */
+async function sendRankings(token, { day, members, franchises }, fetchImpl) {
+  const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/sync_rankings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+    body: JSON.stringify({ p_token: token, p_date: day, p_members: members, p_franchises: franchises }),
+  })
+  if (res.ok) return
+  const json = await res.json().catch(() => null)
+  if (res.status === 404 || (json && json.code === 'PGRST202')) throw new SyncRefused('La base n’est pas à jour : relance supabase/schema.sql dans Supabase.')
+  throw new SyncRefused((json && json.message) || `l'appli a répondu ${res.status}`)
+}
+
+/**
+ * Un passage pour les classements, qui comptent la nuit d'hier une fois que TTFL les a mis à jour (dans la matinée, sans
+ * heure fixe). De 7 h à 20 h, tant que ce n'est pas fait, chaque passage relit deux pages et les compare aux points
+ * d'avant (`ref`). Mis à jour : envoi, puis un dernier passage vérifie que rien n'a encore bougé. TTFL n'est pas consulté
+ * les lendemains sans match, ni avant la fin des matchs de la nuit.
+ *
+ * `ref` = { day, points } : derniers points lus et la dernière nuit qu'ils comptent. `day` null : on ne sait pas laquelle
+ * (premier relevé, ou téléphone éteint plusieurs jours). Les classements lus sont alors envoyés tout de suite, et
+ * surveillés jusqu'à midi au cas où la mise à jour du jour arriverait ensuite.
+ *
+ * Un envoi refusé est gardé (`pending`) et retenté sans relire TTFL. Ne lève jamais d'erreur. `force` : relève même si c'est fait.
+ */
+export async function runRankings({ config, state = {}, fetchImpl = fetch, notify = async () => {}, now = new Date(), force = false, sleep, pause, log = () => {} }) {
+  const { day: today, hour } = parisParts(now)
+  const day = addDays(today, -1)
+  const before = state.rankings || {}
+  let cur = before.day === day ? before : { day, finished: false, fails: 0, ref: before.ref }
+  const result = (extra = {}) => ({ ran: false, ...extra, state: { ...state, rankings: cur } })
+
+  if (config.rankings === false || hour < RANKINGS_FROM_HOUR) return { ran: false, state }
+  if (!force && cur.finished) return { ran: false, state }
+  if (!force && hour >= RANKINGS_TO_HOUR) {
+    // Rien lu aujourd'hui (téléphone éteint) : rien à signaler.
+    if (before.day !== day) return { ran: false, state }
+    cur = { ...cur, finished: true, pending: undefined }
+    log(`Classements : fin des recherches pour la nuit du ${day}.`)
+    if (!cur.sent) {
+      const content = before.pending ? 'Les classements du jour n’ont pas pu être envoyés à l’appli.' : `TTFL n’a pas mis à jour les classements après la nuit du ${shortDay(day)}`
+      await notify({ title: 'Classements TTFL', content, quiet: true })
+    }
+    return result()
+  }
+
+  const publish = async (data) => {
+    await sendRankings(config.token, data, fetchImpl)
+    cur = { ...cur, pending: undefined, sent: signature(data) }
+  }
+  const jar = createJar(config.cookies)
+  try {
+    if (cur.pending) {
+      await publish(cur.pending)
+      log(`Classements : envoi en attente réussi (nuit du ${day}).`)
+      return result({ ran: true, ok: true })
+    }
+    if (!cur.over) {
+      const games = await nightGames(day, fetchImpl).catch(() => 'over') // ESPN injoignable : on regarde TTFL quand même
+      if (games === 'none') {
+        // Aucun match : les classements d'hier comptent aussi cette nuit-là.
+        const ref = cur.ref && cur.ref.day === addDays(day, -1) ? { ...cur.ref, day } : cur.ref
+        cur = { ...cur, finished: true, ref }
+        log(`Classements : pas de match la nuit du ${day}.`)
+        return result()
+      }
+      if (games === 'playing') {
+        log('Classements : matchs de la nuit pas encore finis.')
+        return result()
+      }
+      cur = { ...cur, over: true }
+    }
+
+    const data = { day, ...(await readRankings({ jar, fetchImpl }, { sleep, pause })) }
+    const points = Object.fromEntries(data.franchises.map((f) => [f.name, f.points]))
+    const ref = cur.ref && !seasonRestarted(cur.ref.points, points) ? cur.ref : undefined
+    const kept = renewedCookies(jar)
+    cur = { ...cur, fails: 0 }
+
+    if (ref && ref.day === day) {
+      // Déjà comptée au passage précédent : fini dès que deux lectures de suite sont identiques.
+      const same = cur.sent === signature(data)
+      cur = { ...cur, finished: same, ref: { day, points }, pending: same ? undefined : data }
+      if (!same || force) await publish(data)
+      log(same ? `Classements à jour après la nuit du ${day}.` : `Classements : encore modifiés par TTFL (nuit du ${day}), envoyés.`)
+      return result({ ran: true, ok: true, ...kept })
+    }
+
+    const counted = !!ref && nightCounted(ref.points, points)
+    if (ref && !counted) {
+      // Relevé sans repère sûr ce matin et rien n'a bougé depuis : à midi, on considère que la nuit y était déjà.
+      if (cur.sent && hour >= 12) cur = { ...cur, finished: true, ref: { day, points } }
+      log(cur.finished ? `Classements à jour après la nuit du ${day}.` : `Classements : TTFL n'a pas encore compté la nuit du ${day}.`)
+      return result({ ran: true, ok: true, ...kept })
+    }
+    const sure = (counted && ref.day === addDays(day, -1)) || hour >= 12
+    cur = { ...cur, ref: { day: sure ? day : null, points }, pending: data }
+    await publish(data)
+    log(`Classements envoyés (nuit du ${day}) : ${data.members.length} membre(s), ${data.franchises.length} comptes de franchise.`)
+    return result({ ran: true, ok: true, ...kept })
+  } catch (e) {
+    log(`Classements : échec, ${(e && e.message) || e}`)
+    if (cur.pending) {
+      // TTFL est lu, seul l'envoi a échoué : les passages suivants le retentent. On ne prévient que si la base refuse, une fois.
+      if (e instanceof SyncRefused && !cur.warned) {
+        cur = { ...cur, warned: true }
+        await notify({ title: 'Classements TTFL ✘', content: explain(e), quiet: true })
+      }
+      return result({ ran: true, ok: false, error: e, ...(jar.get('PHPSESSID') ? renewedCookies(jar) : {}) })
+    }
+    const fails = (cur.fails || 0) + 1
+    cur = { ...cur, fails, finished: fails >= RANKINGS_MAX_FAILS }
+    if (cur.finished) await notify({ title: 'Classements TTFL ✘', content: explain(e), quiet: true })
+    return result({ ran: true, ok: false, error: e })
+  }
+}
+
+/** Empreinte courte de ce qui a été envoyé, pour savoir si TTFL a changé quelque chose depuis. */
+const signature = ({ members, franchises }) => [...members, ...franchises].map((r) => `${r.name}:${r.rank}:${r.points}`).join('|')
 
 // ───────────────────────── Notifications et planification (Termux:API) ─────────────────────────
 
@@ -690,13 +925,15 @@ function ask(question, { hidden = false } = {}) {
 const HELP = `TTFL 76ersFR — relevé des picks (Termux) v${VERSION}
 
   node releve-termux.mjs setup      installation guidée : code, cookies, planification, premier relevé
-  node releve-termux.mjs run        un passage (fait par la tâche planifiée : relevé du matin, relevé de la nuit)
+  node releve-termux.mjs run        un passage (fait par la tâche planifiée : relevé du matin, classements, relevé de la nuit)
   node releve-termux.mjs run --force   relever maintenant, même si c'est déjà fait aujourd'hui
   node releve-termux.mjs night on|off  active ou coupe le relevé de la nuit (à 00:03)
   node releve-termux.mjs status     état : dernier relevé, tâche planifiée
   node releve-termux.mjs remove     annule la tâche planifiée
   node releve-termux.mjs update     cherche une mise à jour tout de suite (sinon : toute seule, toutes les 6 h ;
                                     « "autoUpdate": false » dans config.json pour la couper)
+Classements : cherchés toutes les 15 min à partir de 7 h, jusqu'à leur mise à jour par TTFL
+(« "rankings": false » dans config.json pour ne plus les relever).
 
 Fichiers (dossier du programme) : config.json (cookies et code, confidentiels), state.json, run.log.`
 
@@ -755,8 +992,11 @@ export async function gatherConfig(prompt, say = console.log) {
   return { token, cookies, afterHour }
 }
 
-/** Période de la tâche planifiée : toutes les 30 min avec le relevé de la nuit, toutes les 3 h sans. */
-export const jobPeriod = (config) => (config && config.night === false ? JOB_PERIOD_MS : JOB_PERIOD_NIGHT_MS)
+/** Période de la tâche planifiée : toutes les 15 min avec les classements ; sans eux, 30 min avec le relevé de la nuit, sinon 3 h. */
+export const jobPeriod = (config) => {
+  if (!config || config.rankings !== false) return JOB_PERIOD_RANKINGS_MS
+  return config.night === false ? JOB_PERIOD_MS : JOB_PERIOD_NIGHT_MS
+}
 
 async function schedule(dir, config) {
   const period = jobPeriod(config)
@@ -795,7 +1035,7 @@ async function cmdSetup(dir, io = {}) {
   await primeWake()
   console.log(
     sched.ok
-      ? `Tâche planifiée : vérification ${periodText(sched.period)} ; relevé du matin (à partir de ${config.afterHour} h) et relevé de la nuit à 00:03.`
+      ? `Tâche planifiée : vérification ${periodText(sched.period)} ; relevé du matin (à partir de ${config.afterHour} h), classements dès leur mise à jour, et relevé de la nuit à 00:03.`
       : `⚠️ Planification impossible (Termux:API est-il installé ?) :\n${sched.out}`,
   )
 
@@ -868,12 +1108,12 @@ async function relever(dir, { force = false, notify = makeNotifier(), fetchImpl 
     return 1
   }
   const parsers = loadParsers(join(dir, 'ttfl-releve.user.js'))
-  const once = async (opts = {}) => {
+  const pass = async (step, opts = {}) => {
     const state = readJson(p.state, {})
     const conf = readJson(p.config, config)
-    const result = await runOnce({ config: conf, state, parsers, notify, fetchImpl, now: clock(), log, pause, ...opts })
+    const result = await step({ config: conf, state, parsers, notify, fetchImpl, now: clock(), log, pause, ...opts })
     if (result.ran || result.state !== state) writePrivate(p.state, JSON.stringify(result.state, null, 2))
-    if (result.ok) {
+    if (result.cookies) {
       // TTFL peut renouveler les cookies « se souvenir de moi » : on garde les plus récents.
       const next = { ...conf, cookies: { ...conf.cookies, ...result.cookies } }
       if (result.cookieExpiresAt) next.cookieExpiresAt = result.cookieExpiresAt
@@ -881,9 +1121,11 @@ async function relever(dir, { force = false, notify = makeNotifier(), fetchImpl 
     }
     return result
   }
+  const once = (opts) => pass(runOnce, opts)
 
-  let result = await once({ force })
+  let result = await once({ force, gap: RETRY_GAP_MS })
   let code = result.ran && !result.ok ? 1 : 0
+  await pass(runRankings, { force })
   const wait = result.wait
   if (!wait) return code
 
@@ -921,6 +1163,7 @@ async function cmdStatus(dir) {
   if (config) {
     console.log(`Relevé du matin à partir de : ${config.afterHour ?? 9} h (Paris)`)
     console.log(`Relevé de la nuit (à 00:03) : ${config.night === false ? 'coupé' : 'activé'}`)
+    console.log(`Classements (toutes les 15 min dès ${RANKINGS_FROM_HOUR} h, jusqu'à leur mise à jour) : ${config.rankings === false ? 'coupés' : 'activés'}`)
     const left = daysLeft(config.cookieExpiresAt)
     console.log(`Cookies TTFL : ${left === undefined ? 'expiration inconnue' : left > 0 ? `expirent dans ${left} jour(s)` : 'expirés'}`)
   }
@@ -930,6 +1173,11 @@ async function cmdStatus(dir) {
   if (state.night) {
     const n = state.night
     console.log(`Dernière nuit : ${n.day} — ${n.found ? `${n.found} pick(s) reçu(s)` : n.finished ? 'TTFL n’affichait aucun pick' : 'en attente'} (${n.attempts} essai(s))`)
+  }
+  if (state.rankings) {
+    const r = state.rankings
+    const text = r.pending ? 'envoi en attente' : r.sent ? (r.finished ? 'à jour' : 'envoyés, à confirmer au prochain passage') : r.finished ? 'pas de mise à jour' : 'TTFL ne les a pas encore mis à jour'
+    console.log(`Classements après la nuit du ${r.day} : ${text}${r.fails ? ` (${r.fails} échec(s))` : ''}`)
   }
   if (config && state.period !== jobPeriod(config)) console.log('⚠️ La tâche planifiée n’est pas à jour : lance « node releve-termux.mjs night on ».')
   const pending = await run('termux-job-scheduler', ['--pending'])

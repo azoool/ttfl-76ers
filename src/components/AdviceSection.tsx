@@ -211,7 +211,7 @@ export function AdviceSection({ date, today, members, meId, stats, onSelectDay, 
   return (
     <section className="card advice">
       <h2>Conseils</h2>
-      <div className="advice-views" role="group" aria-label="Conseils à afficher">
+      <div className="views" role="group" aria-label="Conseils à afficher">
         <button type="button" aria-pressed={view === 'day'} onClick={() => setView('day')}>
           {matchupWhen(date, today)}
         </button>

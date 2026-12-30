@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync as mkdtempSyncNode, readdirSync as readdirSyncNode, readFileSync as readFileSyncNode, writeFileSync as writeFileSyncNode } from 'node:fs'
 import { tmpdir as tmpdirNode } from 'node:os'
 import { join } from 'node:path'
+import { parseHTML } from 'linkedom'
 // @ts-expect-error TS7016 : fichier JavaScript sans déclaration de types
 import * as termux from '../public/releve-termux.mjs'
 
@@ -716,9 +717,10 @@ describe('commande night', () => {
     } finally {
       console.log = quiet
     }
-    expect(jobPeriod({ night: false })).toBe(3 * 3_600_000)
-    expect(jobPeriod({ night: true })).toBe(30 * 60_000)
-    expect(jobPeriod({})).toBe(30 * 60_000) // les installations existantes passent au relevé de la nuit par défaut
+    expect(jobPeriod({})).toBe(15 * 60_000) // les installations existantes passent aux classements par défaut
+    expect(jobPeriod({ night: false })).toBe(15 * 60_000)
+    expect(jobPeriod({ night: true, rankings: false })).toBe(30 * 60_000)
+    expect(jobPeriod({ night: false, rankings: false })).toBe(3 * 3_600_000)
   })
 })
 
@@ -886,7 +888,7 @@ describe('mise à jour automatique', () => {
 
   it('cmdRun cherche une mise à jour au plus toutes les 6 h, sauf si elle est coupée, et remet la tâche planifiée en ordre', async () => {
     const dir = install()
-    writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false })))
+    writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false, rankings: false })))
     writeFileSyncNode(join(dir, 'state.json'), JSON.stringify({ lastOk: '2026-11-24', period: 3 * 3_600_000 }))
     let t = MORNING.getTime()
     const updates: number[] = []
@@ -904,9 +906,9 @@ describe('mise à jour automatique', () => {
       t += 3_600_000
       await termux.cmdRun(dir, io) // 1 h plus tard : pas de nouvelle recherche
       t += 6 * 3_600_000
-      writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: true })))
+      writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: true, rankings: false })))
       await termux.cmdRun(dir, io) // 7 h après la première : nouvelle recherche, et la période ne correspond plus
-      writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false, autoUpdate: false })))
+      writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false, rankings: false, autoUpdate: false })))
       t += 7 * 3_600_000
       await termux.cmdRun(dir, io)
     } finally {
@@ -977,5 +979,301 @@ describe('relevé de la nuit : équipe adverse', () => {
     const entries = Object.values(termux.FRANCHISES) as Array<[string, number]>
     expect(entries).toHaveLength(30)
     expect(new Set(entries.map((e) => e[1])).size).toBe(30)
+  })
+})
+
+describe('rythme des essais', () => {
+  it('un passage toutes les 15 min ne double pas les relevés de picks : 20 min au moins après un échec', () => {
+    const state = { attempts: { day: '2026-11-24', n: 1 }, triedAt: new Date(MORNING.getTime() - 15 * 60_000).toISOString() }
+    const gap = 20 * 60_000
+    expect(shouldRun({ state, now: MORNING, gap }).run).toBe(false)
+    expect(shouldRun({ state, now: new Date(MORNING.getTime() + 15 * 60_000), gap }).run).toBe(true)
+    expect(shouldRun({ state, now: MORNING, gap, force: true }).run).toBe(true)
+  })
+
+  it('même règle la nuit, tant que TTFL cache les picks', async () => {
+    const espn = fakeEspn({ '2026-12-09': ['2026-12-10T00:30:00Z'] })
+    const night = { day: '2026-12-09', attempts: 2, finished: false, at: '2026-12-09T23:10:00.000Z' }
+    const at = async (now: string) => (await nightTarget({ state: { night }, now: new Date(now), fetchImpl: espn.fetchImpl, gap: 20 * 60_000 })).target
+    expect(await at('2026-12-09T23:20:00Z')).toBeNull()
+    expect(await at('2026-12-09T23:35:00Z')).toMatchObject({ day: '2026-12-09', attempts: 2 })
+  })
+})
+
+describe('classements', () => {
+  type Row = { name: string; rank: number; points: number }
+  const fr = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, ' ')
+  /** Page équipe : liste « Général » (place parmi tous les joueurs), puis liste du deck en cours (place dans l'équipe). */
+  const teamPage = (members: Row[]) => {
+    const li = (m: Row, attr: string, pos: number, points: number) =>
+      `<li class="member-item ranking-item" ${attr}><div class="rk-left"><span class="rk-pos numeric">${pos}</span></div><div class="rk-block rk-block--main"><span class="rk-name"><a href="/?tpl=halloffame&amp;ttpl=1"> ${m.name} &nbsp;<span class="icon wb-star-outline"></span> </a></span><span class="rk-total numeric">${fr(points)} pts</span></div><div class="rk-block rk-block--pick"><span class="rk-lastpick"> (0 pts) </span><span class="rk-delta">+2</span></div></li>`
+    return `<main><div id="ranking-global"><ul>${members.map((m) => li(m, `data-sort-name="${m.name.toLowerCase()}" data-sort-classement="${m.rank}"`, m.rank, m.points)).join('')}</ul></div>
+      <div id="ranking-deck-current"><ul>${members.map((m, i) => li(m, '', i + 1, 40)).join('')}</ul></div></main>`
+  }
+  const franchisePage = (rows: Array<Row & { id: number }>) =>
+    `<table><thead><tr><th>Pos.</th><th>Pts</th><th>Equipe</th><th>Nb. membres</th><th>Moy pts/jou.</th></tr></thead>
+     <tfoot><tr><th>Pos.</th><th>Pts</th><th>Equipe</th><th>Nb. membres</th><th>Moy points/joueurs</th></tr></tfoot>
+     <tbody>${rows.map((r) => `<tr><td>${r.rank}</td><td>${fr(r.points)}</td><td><a href="/?tpl=equipe&amp;id=${r.id}"><img src="x.jpg" alt="${r.name}"></a> <a href="/?tpl=equipe&amp;id=${r.id}">${r.name}</a></td><td>10</td><td>${(r.points / 10).toString().replace('.', ',')}</td></tr>`).join('')}</tbody></table>`
+
+  const D = '2026-12-09'
+  /** 7 h 15, 7 h 30… le lendemain de D (heure de Paris). */
+  const paris = (hhmm: string, date = '2026-12-10') => new Date(`${date}T${hhmm}:00+01:00`)
+
+  /** Faux monde : TTFL (avec `nights` nuits comptées), ESPN et la base. */
+  function world({ rpc = 'ok', games = 'post' as string | 'none' | 'down' } = {}) {
+    const w = { nights: 10, rpc, games, extra: 0, pages: [] as string[], sent: [] as Array<{ p_token: string; p_date: string; p_members: Row[]; p_franchises: Array<Row & { abbr?: string }> }>, broken: false }
+    const fetchImpl = async (url: string, init: { headers: Record<string, string>; body?: string }) => {
+      const u = new URL(url)
+      if (u.host === 'site.api.espn.com') {
+        if (w.games === 'down') throw new TypeError('fetch failed')
+        const event = (state: string, more = {}) => ({ date: '2026-12-10T00:30:00Z', season: { type: 2 }, status: { type: { state, name: 'STATUS_X' } }, competitions: [{ type: { abbreviation: 'STD' } }], ...more })
+        const events = {
+          none: [],
+          uncounted: [event('post', { season: { type: 1 } }), event('post', { competitions: [{ type: { abbreviation: 'ALLSTAR' } }] }), event('post', { status: { type: { state: 'post', name: 'STATUS_POSTPONED' } } })],
+        }[w.games] ?? [event('post'), event(w.games)]
+        return new Response(JSON.stringify({ events }), { status: 200 })
+      }
+      if (u.host.endsWith('supabase.co')) {
+        if (w.rpc === 'missing') return new Response(JSON.stringify({ code: 'PGRST202', message: 'Could not find the function' }), { status: 404 })
+        w.sent.push(JSON.parse(init.body!))
+        return new Response('{}', { status: 200 })
+      }
+      w.pages.push(u.pathname + u.search)
+      const tpl = u.searchParams.get('tpl')
+      if (w.broken) return new Response('<html>Maintenance</html>', { status: 200 })
+      if (tpl === 'equipe') return new Response(teamPage([{ name: 'Alice', rank: 1200 - w.nights, points: 1700 + 30 * w.nights }, { name: 'Bob', rank: 2300, points: 1500 + 30 * w.nights }]), { status: 200 })
+      if (tpl === 'classementFranchise')
+        return new Response(
+          franchisePage([
+            { id: 4839, name: 'Celticsfr', rank: 1, points: 15000 + 300 * w.nights + w.extra },
+            { id: 1060, name: '76ersFR', rank: 2, points: 14950 + 290 * w.nights + w.extra },
+            { id: 999999, name: 'Compte inconnu', rank: 3, points: 14000 + 280 * w.nights },
+          ]),
+          { status: 200 },
+        )
+      return new Response('<html>Accueil</html>', { status: 200, headers: { 'Set-Cookie': 'PHPSESSID=S1; path=/' } })
+    }
+    const n = notifier()
+    let state: Record<string, any> = {}
+    const pass = async (now: Date, extra: Record<string, unknown> = {}) => {
+      const r = await termux.runRankings({ config: config(), state, fetchImpl, notify: n.notify, now, sleep: instant, pause: 0, ...extra })
+      state = r.state
+      return r
+    }
+    return { w, pass, fetchImpl, notes: n.sent, get: () => state, set: (s: Record<string, any>) => void (state = s) }
+  }
+  /** Un état de départ sûr : les classements de la nuit précédente ont été relevés hier. */
+  const known = (day = '2026-12-08', nights = 10) => ({
+    rankings: { day, finished: true, ref: { day, points: { Celticsfr: 15000 + 300 * nights, '76ersFR': 14950 + 290 * nights, 'Compte inconnu': 14000 + 280 * nights } } },
+  })
+
+  it('lit la place générale et les points de chaque membre, une seule fois', () => {
+    const doc = parseHTML(teamPage([{ name: 'Alice', rank: 244, points: 1955 }, { name: 'Bob', rank: 12345, points: 987 }])).document
+    expect(termux.readMemberRankings(doc)).toEqual([
+      { name: 'Alice', rank: 244, points: 1955 },
+      { name: 'Bob', rank: 12345, points: 987 },
+    ])
+  })
+
+  it('lit les comptes de franchise, avec leur sigle NBA, sans les lignes de titre', () => {
+    const doc = parseHTML(franchisePage([{ id: 1060, name: '76ersFR', rank: 8, points: 17960 }, { id: 999999, name: 'Compte inconnu', rank: 9, points: 17955 }])).document
+    expect(termux.readFranchiseRankings(doc)).toEqual([
+      { name: '76ersFR', rank: 8, points: 17960, abbr: 'PHI' },
+      { name: 'Compte inconnu', rank: 9, points: 17955 },
+    ])
+  })
+
+  it('attend la mise à jour de TTFL passage après passage, l’envoie, vérifie une fois, puis s’arrête', async () => {
+    const { w, pass, set, notes } = world()
+    set(known())
+    await pass(paris('06:45'))
+    expect(w.pages).toEqual([]) // pas avant 7 h
+    await pass(paris('07:00'))
+    await pass(paris('07:15'))
+    expect(w.sent).toHaveLength(0) // TTFL n'a pas encore compté la nuit
+    w.nights = 11
+    await pass(paris('07:30'))
+    expect(w.sent).toHaveLength(1)
+    expect(w.sent[0]).toMatchObject({ p_token: TOKEN, p_date: D })
+    expect(w.sent[0].p_members[0]).toEqual({ name: 'Alice', rank: 1189, points: 2030 })
+    expect(w.sent[0].p_franchises[1]).toEqual({ name: '76ersFR', rank: 2, points: 18140, abbr: 'PHI' })
+    await pass(paris('07:45'))
+    expect(w.sent).toHaveLength(1) // rien n'a rebougé : vérifié, terminé
+    const read = w.pages.length
+    await pass(paris('08:00'))
+    expect(w.pages).toHaveLength(read)
+    expect(notes).toEqual([])
+    // le lendemain, tout recommence
+    await pass(paris('07:00', '2026-12-11'))
+    expect(w.pages.length).toBeGreaterThan(read)
+    expect(w.sent).toHaveLength(1)
+  })
+
+  it('un classement modifié juste après l’envoi est renvoyé, puis revérifié', async () => {
+    const { w, pass, set, get } = world()
+    set(known())
+    w.nights = 11
+    await pass(paris('07:30'))
+    w.extra = 12
+    await pass(paris('07:45'))
+    expect(w.sent.map((s) => s.p_franchises[1].points)).toEqual([18140, 18152])
+    expect(get().rankings.finished).toBe(false)
+    await pass(paris('08:00'))
+    expect(w.sent).toHaveLength(2)
+    expect(get().rankings.finished).toBe(true)
+  })
+
+  it('une correction de quelques points n’est pas prise pour la mise à jour du matin', async () => {
+    const { w, pass, set } = world()
+    set(known())
+    w.extra = 12
+    await pass(paris('07:00'))
+    expect(w.sent).toHaveLength(0)
+  })
+
+  it('premier relevé : envoyé tout de suite, puis surveillé jusqu’à midi au cas où la mise à jour viendrait après', async () => {
+    const { w, pass, get } = world()
+    await pass(paris('07:00'))
+    expect(w.sent).toHaveLength(1)
+    await pass(paris('07:15'))
+    expect(w.sent).toHaveLength(1)
+    w.nights = 11
+    await pass(paris('08:30'))
+    expect(w.sent).toHaveLength(2)
+    expect(get().rankings.finished).toBe(false)
+    await pass(paris('12:00'))
+    expect(get().rankings).toMatchObject({ finished: true, ref: { day: D } })
+    expect(w.sent).toHaveLength(2)
+  })
+
+  it('premier relevé l’après-midi : une vérification suffit', async () => {
+    const { w, pass, get } = world()
+    await pass(paris('15:00'))
+    await pass(paris('15:15'))
+    expect(w.sent).toHaveLength(1)
+    expect(get().rankings.finished).toBe(true)
+  })
+
+  it('téléphone éteint plusieurs jours : l’écart ne prouve pas que la dernière nuit est comptée, on surveille encore', async () => {
+    const { w, pass, set, get } = world()
+    set(known('2026-12-05', 7))
+    await pass(paris('07:00'))
+    expect(w.sent).toHaveLength(1)
+    expect(get().rankings).toMatchObject({ finished: false, ref: { day: null } })
+    w.nights = 11
+    await pass(paris('08:00'))
+    expect(w.sent).toHaveLength(2)
+  })
+
+  it('nouvelle saison : les totaux repartis de zéro ne bloquent pas le relevé', async () => {
+    const { w, pass, set } = world()
+    set(known('2026-12-08', 80))
+    await pass(paris('07:00'))
+    expect(w.sent).toHaveLength(1)
+  })
+
+  it('ne consulte pas TTFL tant que les matchs ne sont pas finis, ni le lendemain d’un jour sans match', async () => {
+    const live = world({ games: 'in' })
+    live.set(known())
+    await live.pass(paris('07:00'))
+    expect(live.w.pages).toEqual([])
+    expect(live.get().rankings.finished).toBe(false)
+
+    for (const games of ['none', 'uncounted']) {
+      const off = world({ games })
+      off.set(known())
+      await off.pass(paris('07:00'))
+      expect(off.w.pages).toEqual([])
+      // les classements d'avant valent aussi pour cette nuit : le lendemain, la comparaison reste sûre
+      expect(off.get().rankings).toMatchObject({ day: D, finished: true, ref: { day: D } })
+    }
+  })
+
+  it('ESPN injoignable : TTFL est regardé quand même', async () => {
+    const { w, pass, set } = world({ games: 'down' })
+    set(known())
+    w.nights = 11
+    await pass(paris('07:30'))
+    expect(w.sent).toHaveLength(1)
+  })
+
+  it('base pas encore à jour : prévient une fois, garde l’envoi et le retente sans relire TTFL', async () => {
+    const { w, pass, set, notes, get } = world({ rpc: 'missing' })
+    set(known())
+    w.nights = 11
+    await pass(paris('07:30'))
+    const read = w.pages.length
+    for (const t of ['07:45', '08:00', '08:15']) await pass(paris(t))
+    expect(w.pages).toHaveLength(read)
+    expect(notes).toHaveLength(1)
+    expect(notes[0].content).toContain('schema.sql')
+    w.rpc = 'ok'
+    await pass(paris('08:30'))
+    expect(w.sent).toHaveLength(1)
+    await pass(paris('08:45'))
+    expect(get().rankings.finished).toBe(true)
+  })
+
+  it('abandonne à 20 h avec un seul message, ou après 8 lectures impossibles', async () => {
+    const late = world()
+    late.set(known())
+    await late.pass(paris('19:45'))
+    const read = late.w.pages.length
+    await late.pass(paris('20:00'))
+    await late.pass(paris('20:15'))
+    expect(late.w.pages).toHaveLength(read)
+    expect(late.notes.map((n) => n.content)).toEqual(['TTFL n’a pas mis à jour les classements après la nuit du 9 déc.'])
+
+    const broken = world()
+    broken.set(known())
+    broken.w.broken = true
+    for (let i = 0; i < 12; i++) await broken.pass(new Date(paris('07:00').getTime() + i * 15 * 60_000))
+    expect(broken.w.pages.filter((p) => p.includes('tpl=equipe'))).toHaveLength(8)
+    expect(broken.notes).toHaveLength(1)
+  })
+
+  it('coupés dans la configuration : rien n’est lu ; relevé forcé : renvoyés même si c’est fait', async () => {
+    const { w, pass, set } = world()
+    set(known())
+    w.nights = 11
+    await pass(paris('07:30'), { config: config({ rankings: false }) })
+    expect(w.pages).toEqual([])
+    await pass(paris('07:30'))
+    await pass(paris('07:45'))
+    await pass(paris('10:00'), { force: true })
+    expect(w.sent).toHaveLength(2)
+  })
+
+  it('ne met aucun secret dans le journal ni dans les notifications', async () => {
+    const logs: string[] = []
+    for (const rpc of ['ok', 'missing']) {
+      const { w, pass, notes } = world({ rpc })
+      await pass(paris('07:30'), { log: (m: string) => logs.push(m) })
+      w.broken = true
+      await pass(paris('07:45'), { log: (m: string) => logs.push(m) })
+      expect(JSON.stringify(notes)).not.toMatch(/SECRET/)
+    }
+    expect(logs.length).toBeGreaterThan(2)
+    expect(logs.join('\n')).not.toMatch(/SECRET/)
+  })
+
+  it('la tâche planifiée relève aussi les classements', async () => {
+    const dir = mkdtempSyncNode(join(tmpdirNode(), 'ttfl-rank-'))
+    writeFileSyncNode(join(dir, 'ttfl-releve.user.js'), readFileSyncNode(join(__dirname, '..', 'public', 'ttfl-releve.user.js'), 'utf8'))
+    writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false, autoUpdate: false })))
+    writeFileSyncNode(join(dir, 'state.json'), JSON.stringify({ lastOk: '2026-12-10', ...known() }))
+    const inner = world()
+    inner.w.nights = 11
+    const quiet = console.log
+    console.log = () => {}
+    try {
+      const n = notifier()
+      await termux.cmdRun(dir, { clock: () => paris('08:00'), notify: n.notify, sleep: instant, pause: 0, fetchImpl: inner.fetchImpl })
+    } finally {
+      console.log = quiet
+    }
+    const state = JSON.parse(readFileSyncNode(join(dir, 'state.json'), 'utf8'))
+    expect(state.rankings).toMatchObject({ day: D, ref: { day: D } })
+    expect(inner.w.sent).toHaveLength(1)
   })
 })

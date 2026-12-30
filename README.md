@@ -60,6 +60,13 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   (identiques aux scores officiels : 50 joueurs sur 50 vérifiés le 2026-12-09), relus chaque minute tant qu'un match
   n'est pas fini et si la page est visible (≈ 45 Ko par match commencé à chaque fois, pour le classement). Seuls les
   picks déjà relevés dans l'équipe s'affichent (45 derniers jours pour l'équipe) : voir « Relevé automatique ».
+- **Classement** (onglet) : la **place de chaque membre** parmi tous les joueurs TTFL, avec ses points, et celle de
+  **76ersFR dans la Ligue des Franchises** ([@LigueTTFL](https://x.com/LigueTTFL)), avec l'écart sur l'équipe de devant et
+  celle de derrière. Cette ligue classe les 30 comptes de franchise au total de points : c'est la page « Comptes de
+  franchise » de TTFL (`?tpl=classementFranchise`). « Conférence Est » donne la place dans la conférence et l'écart avec la
+  limite des playoffs, réservés aux 8 premiers (format publié par la ligue pour 2025-26). Les flèches comptent les places gagnées ou perdues
+  depuis le relevé précédent (calculées par l'appli, pas lues sur TTFL). Les classements viennent du relevé Termux, chaque
+  matin où TTFL a compté une nuit de matchs : voir « Relevé automatique ». Le dernier relevé lu reste visible hors connexion.
 - **Photos des joueurs** : à côté de chaque nom dans Disponibles, Conseils, Prépicks et Scores (avec le logo de l'équipe
   dans le coin pour Scores). Ce sont les portraits officiels NBA servis par ESPN, trouvés avec l'identifiant ESPN du
   joueur (`src/lib/photo.ts`), environ 17 Ko chacun et chargés seulement quand ils approchent de l'écran. Une silhouette
@@ -93,17 +100,26 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     équivalent à l'identifiant : ils restent dans `config.json`
     (lisible par l'utilisateur seul), n'apparaissent dans aucun journal ni notification (testé), et durent environ
     90 jours ; une notification prévient 14 jours avant, puis en cas d'échec.
-  - Une tâche `termux-job-scheduler` se réveille toutes les 30 min ; le programme décide lui-même, et ne touche pas au
+  - Une tâche `termux-job-scheduler` se réveille toutes les 15 min (le minimum d'Android) ; le programme décide lui-même, et ne touche pas au
     réseau quand il n'a rien à faire. **Relevé du matin** : un par jour, à partir de l'heure choisie (9 h par défaut), au
     plus 3 essais par jour. **Relevé de la nuit** (pour l’onglet « Scores ») : à 00:03 (TTFL ne montre pas les picks
     avant minuit, même quand le deck ferme plus tôt), les jours de match d'après les coups d'envoi ESPN (au plus 2 appels de 6 Ko par jour, gardés dans `state.json`) ; il
     relève comme le matin, regarde si TTFL montre les picks du jour de deck qui vient de fermer, et s'arrête dès qu'il
-    en trouve, ou au bout de 8 h (il réessaie à chaque passage). Notifications discrètes (priorité basse), les échecs de nuit
+    en trouve, ou au bout de 8 h (il réessaie toutes les 30 min environ). Notifications discrètes (priorité basse), les échecs de nuit
     n'étant signalés qu'au dernier essai. Un passage qui tombe dans les 90 min avant ce moment attend sur place, avec le
     verrou d'éveil de Termux (`termux-wake-lock`), relève à 00:03, puis une seconde fois 7 min plus tard si
-    TTFL ne montre encore rien ; un seul passage attend à la fois. `node releve-termux.mjs night off` revient à un passage
-    toutes les 3 h. Android peut retarder la tâche quand le téléphone dort (mode Doze) : si aucun passage n'a lieu dans
+    TTFL ne montre encore rien ; un seul passage attend à la fois. `node releve-termux.mjs night off` coupe le relevé de la nuit.
+    Android peut retarder la tâche quand le téléphone dort (mode Doze) : si aucun passage n'a lieu dans
     l'heure et demie avant minuit, le relevé de la nuit part au passage suivant.
+  - **Classements** (version 1.7.0 et suivantes) : à partir de 7 h, une fois les matchs de la nuit finis (scoreboard ESPN),
+    le programme lit à chaque passage deux pages TTFL, la page de l'équipe et le classement des comptes de franchise, et les
+    compare au relevé précédent. TTFL est « à jour » quand au moins la moitié des comptes ont pris 50 points ou plus (une
+    petite correction ne compte pas). Il envoie alors les classements à `sync_rankings`, vérifie au passage suivant que
+    rien n'a rebougé, et s'arrête jusqu'au lendemain. Si l'envoi échoue, il le retente sans relire TTFL. Il abandonne à 20 h ou
+    après 8 lectures impossibles, avec une notification discrète. Au premier lancement, sans point de comparaison, il
+    envoie tout de suite les classements du moment et surveille jusqu'à midi. Rien n'est lu un lendemain de jour sans match.
+    `"rankings": false` dans `config.json` coupe : la tâche revient alors à un passage toutes les 30 min (3 h sans relevé
+    de la nuit).
   - Mise à jour automatique (version 1.4.0 et suivantes) : au plus toutes les 6 h, après le relevé, le programme lit la
     version publiée sur le site de l'appli ; plus récente, elle est téléchargée avec `ttfl-releve.user.js`, vérifiée
     (`node --check`, fonctions de lecture chargées) puis installée, et sert au passage suivant ; sinon rien ne change.
@@ -180,5 +196,6 @@ l'historique peut être collé par chaque joueur lui-même.
 Le relevé automatique est un cas à part : le script tourne dans le navigateur d'un membre, avec sa session, et ne lit que
 des pages qu'il peut déjà consulter (une douzaine, une fois par jour), sans contourner la connexion ni la protection
 anti-robot. La version Termux va un cran plus loin : un programme se reconnecte seul avec les cookies « se souvenir de
-moi » du compte (jamais de mot de passe). C'est un accès automatisé, que les CGU de TTFL encadrent : **prévenir
+moi » du compte (jamais de mot de passe), et relit deux pages toutes les 15 min le matin jusqu'à la mise à jour des
+classements. C'est un accès automatisé, que les CGU de TTFL encadrent : **prévenir
 TrashTalk (ttfl@trashtalk.co) et obtenir son accord est conseillé** avant de l'utiliser.

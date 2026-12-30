@@ -2,10 +2,11 @@
 // assemblage des membres reçus du serveur, messages d'erreur lisibles.
 import type { Member } from './availability'
 
-export type Tab = 'dispos' | 'scores' | 'import' | 'equipe' | 'installer'
+export type Tab = 'dispos' | 'scores' | 'classement' | 'import' | 'equipe' | 'installer'
 export const TABS: { id: Tab; label: string }[] = [
   { id: 'dispos', label: 'Disponibles' },
   { id: 'scores', label: 'Scores' },
+  { id: 'classement', label: 'Classement' },
   { id: 'import', label: 'Importer' },
   { id: 'equipe', label: 'Équipe' },
   { id: 'installer', label: 'Installer' },
@@ -113,6 +114,12 @@ export function classifyPreviewError(e: unknown): 'unknown-code' | 'unavailable'
 export function isMissingFunction(e: unknown): boolean {
   const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : ''
   return code === 'PGRST202' || /could not find the function/i.test(errorText(e))
+}
+
+/** Même chose pour une table : PostgREST répond PGRST205 (absente de son plan) ou transmet le 42P01 de PostgreSQL. */
+export function isMissingTable(e: unknown): boolean {
+  const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : ''
+  return code === 'PGRST205' || code === '42P01' || /could not find the table/i.test(errorText(e))
 }
 
 /**
