@@ -21,7 +21,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.8.0'
+export const VERSION = '1.9.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -126,6 +126,8 @@ const LIGUE_WIN = 100
 const LIGUE_MAX_GAP = 200
 /** Essais par nuit pour les 30 pages équipe. */
 const LIGUE_MAX_TRIES = 4
+/** Essais pour envoyer le classement individuel de la veille, reconstitué. */
+const SEED_MAX_TRIES = 4
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -616,15 +618,36 @@ function wholeNumber(text) {
  * joueurs de TTFL et ses points. Les autres listes de la page (deck, mois) redonnent les mêmes membres : ignorées.
  */
 export function readMemberRankings(doc) {
-  const scope = doc.getElementById('ranking-global') || doc
+  const scope = (doc.getElementById && doc.getElementById('ranking-global')) || doc
   const out = []
   const seen = new Set()
-  for (const li of scope.querySelectorAll('li.member-item')) {
+  for (const li of scope.matches && scope.matches('li.member-item') ? [scope] : scope.querySelectorAll('li.member-item')) {
     const name = textOf(li.querySelector('.rk-name a'))
     const total = li.querySelector('.rk-total')
     if (!name || !total || seen.has(name.toLowerCase())) continue
     seen.add(name.toLowerCase())
     out.push({ name, rank: wholeNumber(li.getAttribute('data-sort-classement')) || wholeNumber(textOf(li.querySelector('.rk-pos'))) || null, points: wholeNumber(total.textContent) })
+  }
+  return out
+}
+
+/**
+ * Classement individuel d'avant la dernière nuit, reconstitué : TTFL écrit à côté de chaque membre les places gagnées ou
+ * perdues au général (« +25 », « -71 »). Vide si l'évolution d'un seul membre manque.
+ */
+export function readPreviousMembers(doc) {
+  const scope = doc.getElementById('ranking-global') || doc
+  const out = []
+  for (const li of scope.querySelectorAll('li.member-item')) {
+    const member = readMemberRankings(li)[0]
+    const delta = li.querySelector('.rk-delta')
+    if (!member || !member.rank || member.points === null) continue
+    if (!delta) return []
+    const text = textOf(delta).replace(/[−–]/g, '-').replace(/\s/g, '')
+    const move = /\d/.test(text) ? Number(text) : 0
+    if (!Number.isInteger(move) || member.rank + move < 1) return []
+    const pick = /(-?\d+)\s*pts?\s*\)\s*$/i.exec(textOf(li.querySelector('.rk-lastpick')))
+    out.push({ name: member.name, rank: member.rank + move, points: member.points - (pick ? Number(pick[1]) : 0) })
   }
   return out
 }
@@ -667,7 +690,7 @@ async function readRankings({ jar, fetchImpl }, { pause = 600, sleep = defaultSl
   await sleep(pause)
   const franchises = readFranchiseRankings(await get('?tpl=classementFranchise'))
   if (!franchises.length) throw new Error('Le classement des comptes de franchise est illisible.')
-  return { members, franchises }
+  return { members, franchises, previous: readPreviousMembers(teamDoc) }
 }
 
 /** Les classements comptent-ils une nuit de plus ? Oui quand au moins la moitié des comptes ont gagné les points d'une soirée. */
@@ -814,11 +837,13 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
   const { day: today, hour } = parisParts(now)
   const day = addDays(today, -1)
   const before = state.rankings || {}
-  let cur = before.day === day ? before : { day, finished: false, fails: 0, ref: before.ref, ligue: { nights: {}, ...before.ligue, tries: 0, done: false } }
+  let cur = before.day === day ? before : { day, finished: false, fails: 0, ref: before.ref, ligue: { nights: {}, ...before.ligue, tries: 0, done: false }, seeded: before.day === addDays(day, -1) }
   const result = (extra = {}) => ({ ran: false, ...extra, state: { ...state, rankings: cur } })
 
   if (config.rankings === false || hour < RANKINGS_FROM_HOUR) return { ran: false, state }
-  if (!force && cur.finished) return { ran: false, state }
+  // Pas de relevé la veille (premier jour, téléphone éteint) : la veille reste à reconstituer pour montrer les évolutions.
+  const toSeed = () => !cur.seeded && (cur.seedTries || 0) < SEED_MAX_TRIES && !!cur.ref && cur.ref.day === day
+  if (!force && cur.finished && !(toSeed() && hour < RANKINGS_TO_HOUR)) return { ran: false, state }
   if (!force && hour >= RANKINGS_TO_HOUR) {
     // Rien lu aujourd'hui (téléphone éteint) : rien à signaler.
     if (before.day !== day) return { ran: false, state }
@@ -858,6 +883,22 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
       return known && known.rows ? { ...data, ligue: known.rows } : data
     }
   }
+  /** Envoie la veille reconstituée, si sa ligne de Ligue est connue (l'envoi remplace toute la ligne). Un échec n'arrête rien. */
+  const seed = async (members) => {
+    if (!toSeed()) return
+    cur = { ...cur, seedTries: (cur.seedTries || 0) + 1 }
+    const eve = addDays(day, -1)
+    try {
+      const ligue = eve <= LIGUE_BASE.day ? { rows: [] } : await ligueRanking((cur.ligue && cur.ligue.nights) || {}, eve, fetchImpl)
+      if (members.length && ligue.rows) {
+        await sendRankings(config.token, { day: eve, members, ligue: ligue.rows }, fetchImpl)
+        log(`Classements : places de la veille envoyées (${members.length} membre(s)).`)
+      }
+      cur = { ...cur, seeded: true }
+    } catch (e) {
+      log(`Classements : places de la veille non envoyées, ${(e && e.message) || e}`)
+    }
+  }
   /** Rien de plus à attendre de la Ligue pour cette nuit. */
   const ligueOver = () => !!cur.ligue && (!!cur.ligue.done || (cur.ligue.tries || 0) >= LIGUE_MAX_TRIES)
   try {
@@ -871,7 +912,7 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
       if (games === 'none') {
         // Aucun match : les classements d'hier comptent aussi cette nuit-là.
         const ref = cur.ref && cur.ref.day === addDays(day, -1) ? { ...cur.ref, day } : cur.ref
-        cur = { ...cur, finished: true, ref }
+        cur = { ...cur, finished: true, ref, seeded: true }
         log(`Classements : pas de match la nuit du ${day}.`)
         return result()
       }
@@ -882,7 +923,8 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
       cur = { ...cur, over: true }
     }
 
-    const data = { day, ...(await readRankings({ jar, fetchImpl }, { sleep, pause })) }
+    const { previous, ...read } = await readRankings({ jar, fetchImpl }, { sleep, pause })
+    const data = { day, ...read }
     const points = Object.fromEntries(data.franchises.map((f) => [f.name, f.points]))
     const ref = cur.ref && !seasonRestarted(cur.ref.points, points) ? cur.ref : undefined
     const kept = renewedCookies(jar)
@@ -898,6 +940,7 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
         cur = { ...cur, pending: out }
         await publish(out)
       }
+      await seed(previous)
       log(same && cur.finished ? `Classements à jour après la nuit du ${day}.` : same ? `Classements : Ligue des Franchises encore à vérifier (nuit du ${day}).` : `Classements : encore modifiés par TTFL (nuit du ${day}), envoyés.`)
       return result({ ran: true, ok: true, ...kept })
     }
@@ -916,6 +959,7 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
     const out = await withLigue(data, gainsOf(cur.prev, points))
     cur = { ...cur, pending: out }
     await publish(out)
+    await seed(previous)
     log(`Classements envoyés (nuit du ${day}) : ${data.members.length} membre(s), Ligue des Franchises ${out.ligue && out.ligue.length ? 'calculée' : 'absente'}.`)
     return result({ ran: true, ok: true, ...kept })
   } catch (e) {

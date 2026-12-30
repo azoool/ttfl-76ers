@@ -64,7 +64,7 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   TTFL, avec ses points. **Ligue des Franchises** ([@LigueTTFL](https://x.com/LigueTTFL)) : les 30 franchises par conférence,
   avec l'écart des 76ers sur leurs voisins et sur la zone playoffs (6 premiers ; second trait après la 10e place, comme sur le
   classement publié). La Ligue ne reprend pas les totaux de la page TTFL « Comptes de franchise » : elle compte les scores
-  **sans les bonus x2** (déduit des écarts constatés), plus **100 points par confrontation gagnée** (vérifié sur les picks 65
+  **sans les bonus x2** (vérifié sur les 76ers au pick 66), plus **100 points par confrontation gagnée** (vérifié sur les picks 65
   et 66 ; 50 chacun en cas d'égalité, supposé). L'appli part du dernier classement publié recopié (`src/lib/ligueBase.ts`, avec celui de la veille pour les flèches) et le
   relevé Termux y ajoute chaque nuit. Dans les deux
   classements, les flèches comptent les places gagnées ou perdues depuis le classement précédent. Le dernier relevé lu reste
@@ -124,6 +124,8 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     Si une nuit de matchs manque (téléphone éteint toute la journée), le classement de la Ligue s'arrête à la nuit d'avant :
     recopier un classement publié plus récent dans `LIGUE_BASE` (`public/releve-termux.mjs` et `src/lib/ligueBase.ts`) et
     augmenter `VERSION`. Le classement individuel n'en dépend pas.
+    Le premier jour, ou après un jour sans relevé (version 1.9.0), les places de la veille sont reconstituées avec l'évolution que
+    TTFL affiche à côté de chaque membre, pour montrer tout de suite les flèches du classement individuel.
     `"rankings": false` dans `config.json` coupe : la tâche revient alors à un passage toutes les 30 min (3 h sans relevé
     de la nuit).
   - Mise à jour automatique (version 1.4.0 et suivantes) : au plus toutes les 6 h, après le relevé, le programme lit la
