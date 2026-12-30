@@ -1,7 +1,6 @@
 # Synchronisation d'équipe avec Supabase
 
-Sans Supabase, l'appli fonctionne seule : chaque téléphone ne voit que les historiques qu'on y a importés.
-Avec Supabase, les picks de l'équipe sont partagés entre les téléphones des membres.
+L'appli lit dans Supabase les joueurs de l'équipe et leurs picks, partagés entre les téléphones des membres.
 
 Compte gratuit suffisant. Comptez 10 minutes, une seule fois.
 
@@ -29,8 +28,8 @@ d'invitation de l'équipe donne accès aux picks de l'équipe.
 3. **Run**. Le résultat attendu est « Success. No rows returned ».
 
 **À chaque mise à jour de l'appli qui touche à la base** (par exemple la liste des membres proposée à l'arrivée par le
-lien d'invitation), recopier le nouveau `schema.sql` et le relancer de la même façon : il met tout à niveau sans rien
-effacer. Tant que ce n'est pas fait, l'appli reste utilisable : elle retombe sur la saisie du pseudo.
+lien d'équipe), recopier le nouveau `schema.sql` et le relancer de la même façon : il met tout à niveau sans rien
+effacer.
 
 Le script peut être relancé sans risque. Il crée six tables (`teams`, `members`, `picks`, `sync_tokens`,
 `opponent_picks`, `rankings`), active la sécurité par ligne, et ajoute les fonctions utilisées par l'appli (créer ou rejoindre une équipe, changer le code…).
@@ -56,11 +55,20 @@ VITE_SUPABASE_URL=https://abcdefghijkl.supabase.co
 VITE_SUPABASE_KEY=sb_publishable_…
 ```
 
-Pour tester en local, le même contenu dans `.env.local`. Puis `npm run dev`, onglet **Équipe**.
+Pour tester en local, le même contenu dans `.env.local`.
+
+**Créer l'équipe** (une seule fois) : l'appli ne le propose pas, il suffit d'une ligne dans **SQL Editor** :
+
+```sql
+insert into public.teams (name, invite_code) values ('76ersFR', public.gen_invite_code()) returning invite_code;
+```
+
+Le code affiché donne le lien à partager : `https://<compte>.github.io/<depot>/#/join/CODE`. La première personne entre avec
+« Je ne suis pas dans la liste » ; le relevé automatique ajoute ensuite les autres.
 
 ## 6. Relevé automatique des picks (facultatif)
 
-Dans l'appli : onglet **Équipe → Relevé automatique des picks → Activer** génère un **code de synchronisation** (affiché une
+Dans l'appli : **Réglages** (toucher son pseudo) **→ Relevé automatique des picks → Activer** génère un **code de synchronisation** (affiché une
 seule fois). Un seul membre installe ensuite le script `ttfl-releve.user.js` avec Tampermonkey (instructions dans la carte)
 et y colle le code. Le script envoie chaque jour les picks de l'équipe à la fonction `sync_team_picks`.
 
@@ -79,13 +87,13 @@ et y colle le code. Le script envoie chaque jour les picks de l'équipe à la fo
 - Uniquement avec les membres de l'équipe qui ont le code d'invitation : date, joueur et score de chaque pick **passé**, et place et points au classement TTFL.
 - Jamais un pick avant que TTFL le montre à tous (vers minuit), ni les picks préparés à l'avance : TTFL les cache
   volontairement et l'appli ne les demande pas.
-- Chaque membre accepte ce partage en rejoignant l'équipe, et peut la quitter en supprimant ses données (onglet Équipe).
+- La première page prévient chaque membre de ce partage ; il peut quitter l'équipe en supprimant ses données (réglages).
 - Aucun mot de passe TTFL n'est demandé ni stocké.
 
 ## Limites à connaître
 
-- Un téléphone dont les données de navigation sont effacées perd son identité anonyme. Il suffit de rejoindre à nouveau
-  avec le même code et le même pseudo : le membre existant est repris avec tous ses picks.
+- Un téléphone dont les données de navigation sont effacées perd son identité anonyme. Il suffit de rouvrir le lien
+  d'équipe et de toucher son nom : le membre existant est repris avec tous ses picks. Un membre n'est lié qu'à un appareil.
 - Tous les membres d'une équipe peuvent modifier les picks de tous (nécessaire au relevé d'équipe) : le modèle suppose
-  une équipe d'amis de confiance. Le code se change depuis l'onglet Équipe si le lien a trop circulé.
+  une équipe d'amis de confiance. Le lien se change depuis les réglages s'il a trop circulé.
 - Une équipe compte au plus 12 membres, et un appareil peut créer au plus 5 équipes.

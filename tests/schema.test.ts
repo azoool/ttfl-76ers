@@ -74,6 +74,15 @@ beforeAll(async () => {
   await db.exec(SCHEMA)
 })
 
+describe('première équipe', () => {
+  it('se crée avec la ligne SQL de supabase/README.md, puis on y entre par son lien', async () => {
+    const readme = readFileSync(new URL('../supabase/README.md', import.meta.url), 'utf8')
+    const sql = /```sql\n(insert into public\.teams[^`]+)```/.exec(readme)![1]
+    const [{ invite_code }] = await rows<{ invite_code: string }>(sql)
+    expect(await joinTeam(await newUser(), invite_code, 'Alice')).toMatchObject({ out_team_name: '76ersFR' })
+  })
+})
+
 describe('schéma Supabase', () => {
   it('peut être exécuté deux fois sans erreur', async () => {
     await expect(db.exec(SCHEMA)).resolves.toBeDefined()

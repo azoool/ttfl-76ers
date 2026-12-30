@@ -1,29 +1,27 @@
-// Logique d'équipe sans accès réseau (donc testable) : navigation par lien d'invitation,
+// Logique d'équipe sans accès réseau (donc testable) : navigation, lien d'équipe,
 // assemblage des membres reçus du serveur, messages d'erreur lisibles.
 import type { Member } from './availability'
 
-export type Tab = 'dispos' | 'scores' | 'classement' | 'import' | 'equipe' | 'installer'
-export const TABS: { id: Tab; label: string }[] = [
+export type Tab = 'dispos' | 'scores' | 'classement' | 'reglages'
+/** Le menu du bas. Les réglages n'y sont pas : on les ouvre en touchant son pseudo, en haut. */
+export const TABS: { id: Exclude<Tab, 'reglages'>; label: string }[] = [
   { id: 'dispos', label: 'Disponibles' },
   { id: 'scores', label: 'Scores' },
   { id: 'classement', label: 'Classement' },
-  { id: 'import', label: 'Importer' },
-  { id: 'equipe', label: 'Équipe' },
-  { id: 'installer', label: 'Installer' },
 ]
 
 export interface Route {
   tab: Tab
-  /** Code lu dans un lien d'invitation (#/join/CODE), en majuscules. */
+  /** Code lu dans un lien d'équipe (#/join/CODE), en majuscules. */
   joinCode?: string
 }
 
-/** `#/dispos`, `#/equipe`… ou `#/join/ABCD2345` (lien d'invitation → onglet Équipe, code prérempli). */
+/** `#/dispos`, `#/scores`… ou `#/join/ABCD2345` (lien d'équipe → première page, avec la liste des joueurs). */
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#\/?/, '')
   const join = /^join\/([A-Za-z0-9]{1,16})\/?$/.exec(h)
-  if (join) return { tab: 'equipe', joinCode: join[1].toUpperCase() }
-  return { tab: TABS.some((t) => t.id === h) ? (h as Tab) : 'dispos' }
+  if (join) return { tab: 'dispos', joinCode: join[1].toUpperCase() }
+  return { tab: h === 'reglages' ? h : (TABS.find((t) => t.id === h)?.id ?? 'dispos') }
 }
 
 /** Lien à partager pour inviter quelqu'un : l'adresse de l'appli + le code. */
@@ -31,9 +29,12 @@ export function inviteUrl(base: string, code: string): string {
   return `${base.replace(/#.*$/, '')}#/join/${code}`
 }
 
-/** Un code saisi à la main : majuscules, sans espaces ni tirets. */
-export function normalizeCode(input: string): string {
-  return input.toUpperCase().replace(/[^A-Z0-9]/g, '')
+/** Le code d'équipe contenu dans un texte collé ou tapé : le lien, seul ou au milieu d'un message, ou les 8 caractères du code. */
+export function readInvite(input: string): string | undefined {
+  const link = /#\/join\/([a-z0-9]{8})(?![a-z0-9])/i.exec(input)
+  if (link) return link[1].toUpperCase()
+  const typed = input.replace(/[\s-]/g, '')
+  return /^[a-z0-9]{8}$/i.test(typed) ? typed.toUpperCase() : undefined
 }
 
 export interface MemberRow {
@@ -52,7 +53,7 @@ export interface PickRow {
 
 /** Membre d'équipe tel qu'affiché : un `Member` (pour le calcul) + son statut. */
 export interface SyncMember extends Member {
-  /** Quelqu'un a rejoint l'équipe avec ce pseudo (sinon : ajouté par un coéquipier). */
+  /** Quelqu'un a choisi ce joueur sur son appareil (sinon : ajouté par le relevé). */
   claimed: boolean
   /** C'est moi. */
   me: boolean
@@ -86,28 +87,10 @@ export function buildMembers(members: MemberRow[], picks: PickRow[], myMemberId:
     .sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name, 'fr'))
 }
 
-/** Noms des membres à proposer dans la liste « Qui es-tu ? » : d'abord ceux pas encore inscrits, puis ceux déjà liés à un appareil. */
-export function splitPreviewMembers(members: { name: string; claimed: boolean }[]): { fresh: string[]; claimed: string[] } {
-  const names = (claimed: boolean) =>
-    members
-      .filter((m) => m.claimed === claimed)
-      .map((m) => m.name)
-      .sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }))
-  return { fresh: names(false), claimed: names(true) }
-}
-
-/**
- * Pourquoi l'aperçu d'une équipe a échoué :
- * - `unknown-code` : le code n'existe pas (ou plus) ;
- * - `unavailable` : la fonction d'aperçu n'est pas (encore) installée dans Supabase → on saisit son pseudo à la main ;
- * - `other` : réseau, serveur… → on saisit son pseudo à la main, en prévenant.
- */
-export function classifyPreviewError(e: unknown): 'unknown-code' | 'unavailable' | 'other' {
+/** Le code d'équipe n'existe pas (ou plus), par opposition à une panne de réseau ou de serveur. */
+export function isUnknownCode(e: unknown): boolean {
   const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : ''
-  const msg = errorText(e)
-  if (code === 'P0002' || /code d'invitation inconnu/i.test(msg)) return 'unknown-code'
-  if (code === 'PGRST202' || /could not find the function|preview_team/i.test(msg)) return 'unavailable'
-  return 'other'
+  return code === 'P0002' || /code d'invitation inconnu/i.test(errorText(e))
 }
 
 /** La fonction demandée n'existe pas encore dans la base : `schema.sql` n'a pas été relancé depuis la mise à jour de l'appli. */

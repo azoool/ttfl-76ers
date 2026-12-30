@@ -40,14 +40,15 @@ type StatsLoad =
 
 interface DisposProps {
   members: Member[]
-  goImport: () => void
+  /** l'équipe n'est pas encore lue (première ouverture sur cet appareil) */
+  loading: boolean
   /** membre de l'équipe qui correspond à la personne qui utilise l'appareil (son « profil ») */
   meId?: string
-  /** clé de mémorisation du choix des membres comptés : équipe + identité sur l'appareil, ou « local » */
+  /** clé de mémorisation du choix des membres comptés : équipe + identité sur l'appareil */
   scope: string
 }
 
-export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
+export function DisposTab({ members, loading, meId, scope }: DisposProps) {
   const today = useToday()
   // Sans jour choisi, la page suit le jour en cours, même si l'appli est restée ouverte depuis la veille.
   const [picked, setPicked] = useState<string>()
@@ -203,13 +204,11 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
       />
 
       {members.length === 0 ? (
-        <section className="card">
-          <h2>Aucun historique pour l’instant</h2>
-          <p>Importe l’historique d’un membre pour voir qui peut prendre quel joueur.</p>
-          <button className="btn primary" onClick={goImport}>
-            Importer un historique
-          </button>
-        </section>
+        loading && (
+          <p className="muted" role="status">
+            Chargement de l’équipe…
+          </p>
+        )
       ) : (
         <>
           <div className="who-head">
@@ -240,7 +239,7 @@ export function DisposTab({ members, goImport, meId, scope }: DisposProps) {
                 >
                   {m.name}
                   {m.id === meId && ' (toi)'}
-                  {isStale(m) && <Icon name="alerte" label="historique à mettre à jour" />}
+                  {isStale(m) && <Icon name="alerte" label="pas de pick connu ces deux derniers jours" />}
                 </button>
               )
             })}

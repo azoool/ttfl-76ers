@@ -12,7 +12,7 @@
 // Les cookies et le code de synchronisation sont gardés dans config.json, lisible par toi seul (chmod 600).
 // ⚠️ Les cookies TTFLmail / TTFLhash équivalent à ton identifiant TTFL : ne les partage avec personne.
 //
-// Utilisation : voir « node releve-termux.mjs help », ou le guide de l'onglet Équipe de l'appli.
+// Utilisation : voir « node releve-termux.mjs help », ou le guide dans les réglages de l'appli (toucher son pseudo, en haut).
 
 import { execFile } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -21,7 +21,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.9.0'
+export const VERSION = '1.9.1'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -160,7 +160,7 @@ export class SyncRefused extends Error {
 export function explain(e) {
   if (e instanceof SessionExpired) return 'Session TTFL expirée : recopie les cookies TTFLmail et TTFLhash (guide dans l’appli).'
   if (e instanceof SyncRefused && /invalide/i.test(e.message)) {
-    return 'Code de synchronisation refusé : génère-en un nouveau dans l’appli (onglet Équipe) puis relance « setup ».'
+    return 'Code de synchronisation refusé : génère-en un nouveau dans l’appli (Réglages) puis relance « setup ».'
   }
   const text = String((e && e.message) || e)
   if (e instanceof TypeError || /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(text)) {
@@ -1174,7 +1174,7 @@ const cleanValue = (name, value) => String(value || '').trim().replace(/^["']|["
 
 /** Questions de l'installation → configuration, ou null s'il manque le code ou un cookie. `prompt` est injectable (tests). */
 export async function gatherConfig(prompt, say = console.log) {
-  const token = String(await prompt('Code de synchronisation (appli, onglet Équipe) : ', { hidden: true })).trim()
+  const token = String(await prompt('Code de synchronisation (appli, Réglages) : ', { hidden: true })).trim()
   say('\nCookies TTFL : colle le court texte copié depuis TTFL (« TTFLmail=…; TTFLhash=… »).')
   let cookies = extractRememberCookies(await prompt('Texte copié (ou Entrée pour saisir les deux valeurs une à une) : ', { hidden: true }))
   if (!cookies.TTFLmail || !cookies.TTFLhash) {

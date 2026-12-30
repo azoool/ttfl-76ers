@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { parisToday } from '../lib/dates'
 import {
   createSyncToken,
-  createTeam,
   fetchTeam,
   getSyncStatus,
   joinTeam,
@@ -10,13 +9,12 @@ import {
   loadTeamCache,
   loadTeamLink,
   previewTeam,
-  pushPicks,
   rotateInviteCode,
   saveRankingsCache,
   saveTeamCache,
+  saveTeamCode,
   saveTeamLink,
   SyncError,
-  type PushPick,
   type TeamData,
   type TeamLink,
 } from '../lib/sync'
@@ -40,7 +38,9 @@ export function useTeam() {
   /** l'équipe en cours, à jour sans attendre le prochain affichage */
   const current = useRef(link)
 
+  /** Oublie l'équipe sur cet appareil ; son code reste, pour rechoisir un joueur sans redemander le lien. */
   const forget = useCallback(() => {
+    saveTeamCode(loadTeamCache()?.inviteCode ?? current.current?.inviteCode ?? null)
     current.current = null
     saveTeamLink(null)
     saveTeamCache(null)
@@ -112,36 +112,7 @@ export function useTeam() {
     }
   }, [refresh])
 
-  /** Envoie l'historique déjà importé sur cet appareil, puis ouvre l'équipe : la première lecture le contient. */
-  const enter = useCallback(
-    async (l: TeamLink, pseudo: string, mine?: PushPick[]) => {
-      try {
-        if (mine?.length) await pushPicks(l, pseudo, mine)
-      } finally {
-        adopt(l)
-      }
-    },
-    [adopt],
-  )
-
-  const create = useCallback(
-    async (teamName: string, pseudo: string, mine?: PushPick[]) => enter(await createTeam(teamName, pseudo), pseudo, mine),
-    [enter],
-  )
-
-  const join = useCallback(
-    async (code: string, pseudo: string, mine?: PushPick[]) => enter(await joinTeam(code, pseudo), pseudo, mine),
-    [enter],
-  )
-
-  const importPicks = useCallback(
-    async (memberName: string, picks: PushPick[]) => {
-      if (!link) return
-      await pushPicks(link, memberName, picks)
-      await refresh({ force: true })
-    },
-    [link, refresh],
-  )
+  const join = useCallback(async (code: string, pseudo: string) => adopt(await joinTeam(code, pseudo)), [adopt])
 
   // Relevé automatique des picks : état, et création du code de synchronisation de l'équipe.
   const syncStatus = useCallback(() => (link ? getSyncStatus(link) : Promise.resolve({ enabled: false })), [link])
@@ -152,6 +123,7 @@ export function useTeam() {
       if (!link) return
       await leaveTeam(link, deleteData)
       forget()
+      setError(undefined)
     },
     [link, forget],
   )
@@ -172,10 +144,8 @@ export function useTeam() {
     error,
     syncedAt,
     refresh: () => refresh({ force: true }),
-    create,
     join,
     preview: previewTeam,
-    importPicks,
     syncStatus,
     newSyncToken,
     leave,
