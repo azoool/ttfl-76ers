@@ -2,7 +2,7 @@
 // La Ligue des Franchises (@LigueTTFL) classe les 30 franchises par conférence, au total de points : les scores TTFL sans les
 // bonus x2, plus 100 points par confrontation gagnée. Ce ne sont donc pas les totaux de la page « Comptes de franchise ».
 import { EAST } from './franchises'
-import { LIGUE_BASE, TEAM_NAMES } from './ligueBase'
+import { LIGUE_BASE, LIGUE_PREVIOUS, TEAM_NAMES } from './ligueBase'
 
 /** Une ligne de classement telle que le relevé l'enregistre. */
 export interface RankRow {
@@ -95,10 +95,12 @@ function standing(rows: RankLine[] | undefined): Standing | undefined {
  */
 const isLigue = (rows: RankRow[]) => rows.length === 30 && rows.every((r) => r.abbr && r.name === TEAM_NAMES[r.abbr])
 
-const published = {
-  date: LIGUE_BASE.day,
-  rows: Object.entries(LIGUE_BASE.points).map(([abbr, points]): RankRow => ({ name: TEAM_NAMES[abbr], rank: 0, points, abbr })),
-}
+const asRanking = ({ day, points }: typeof LIGUE_BASE) => ({
+  date: day,
+  rows: Object.entries(points).map(([abbr, p]): RankRow => ({ name: TEAM_NAMES[abbr], rank: 0, points: p, abbr })),
+})
+const published = asRanking(LIGUE_BASE)
+const publishedBefore = asRanking(LIGUE_PREVIOUS)
 
 /** Les derniers relevés (peu importe l'ordre) → ce que l'onglet affiche. */
 export function rankingsView(snapshots: RankingsSnapshot[], myName?: string): RankingsView {
@@ -107,17 +109,17 @@ export function rankingsView(snapshots: RankingsSnapshot[], myName?: string): Ra
   const [now, before] = latest.filter((s) => s.members.length > 0)
 
   // Le classement publié repris dans l'appli l'emporte sur un relevé de la même nuit ou d'avant.
-  const nights = [...latest.filter((s) => s.date > published.date && isLigue(s.franchises)).map((s) => ({ date: s.date, rows: s.franchises })), published]
-  const [ligue, previous] = nights as [typeof published, (typeof published)?]
+  const nights = [...latest.filter((s) => s.date > published.date && isLigue(s.franchises)).map((s) => ({ date: s.date, rows: s.franchises })), published, publishedBefore]
+  const [ligue, previous] = nights
   const isUs = (r: RankRow) => r.abbr === US
-  const side = (east: boolean) => lines(conference(ligue.rows, east), previous && conference(previous.rows, east), isUs)
+  const side = (east: boolean) => lines(conference(ligue.rows, east), conference(previous.rows, east), isUs)
   const east = side(true)
   const us = standing(east)
   const qualified = !!us && us.line.rank <= PLAYOFF_SPOTS
   const limit = us && gap(us.line, east[qualified ? PLAYOFF_SPOTS : PLAYOFF_SPOTS - 1])
   return {
     individual: now && { date: now.date, since: before?.date, updatedAt: now.updatedAt, rows: lines(now.members, before?.members, (r) => key(r) === me) },
-    ligue: { date: ligue.date, since: previous?.date, east, west: side(false), us, playoffs: limit && { ...limit, in: qualified } },
+    ligue: { date: ligue.date, since: previous.date, east, west: side(false), us, playoffs: limit && { ...limit, in: qualified } },
   }
 }
 

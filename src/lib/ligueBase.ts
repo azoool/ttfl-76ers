@@ -12,6 +12,17 @@ export const LIGUE_BASE: { day: string; points: Record<string, number> } = {
   },
 }
 
+/** Classement d'avant (même publication : total moins la colonne « NUIT »), pour les places gagnées ou perdues. */
+export const LIGUE_PREVIOUS: typeof LIGUE_BASE = {
+  day: '2026-12-28', // pick 65
+  points: {
+    IND: 26135, BOS: 26056, CHI: 25498, MIA: 25609, CHA: 25221, MIL: 25218, WSH: 25179, PHI: 24690, NY: 24866, DET: 24776,
+    BKN: 24514, ORL: 24673, ATL: 24424, CLE: 24509, TOR: 24137,
+    OKC: 25686, LAC: 25511, MIN: 25436, POR: 25392, GS: 25504, DEN: 25425, MEM: 25147, LAL: 25144, SA: 25105, PHX: 24895,
+    HOU: 24637, DAL: 24401, UTAH: 24458, SAC: 24276, NO: 24030,
+  },
+}
+
 export const TEAM_NAMES: Record<string, string> = {
   ATL: 'Hawks', BKN: 'Nets', BOS: 'Celtics', CHA: 'Hornets', CHI: 'Bulls', CLE: 'Cavaliers', DAL: 'Mavericks', DEN: 'Nuggets',
   DET: 'Pistons', GS: 'Warriors', HOU: 'Rockets', IND: 'Pacers', LAC: 'Clippers', LAL: 'Lakers', MEM: 'Grizzlies', MIA: 'Heat',
