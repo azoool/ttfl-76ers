@@ -52,11 +52,15 @@ describe('Ligue des Franchises', () => {
     expect(v.east.map((r) => r.name)).toEqual(['Pacers', 'Celtics', 'Bulls', 'Heat', 'Hornets', 'Bucks', 'Wizards', '76ers', 'Knicks', 'Pistons', 'Nets', 'Magic', 'Hawks', 'Cavaliers', 'Raptors'])
     expect(v.west.map((r) => r.name)).toEqual(['Thunder', 'Clippers', 'Timberwolves', 'Trail Blazers', 'Warriors', 'Nuggets', 'Grizzlies', 'Lakers', 'Spurs', 'Suns', 'Rockets', 'Mavericks', 'Jazz', 'Kings', 'Pelicans'])
     expect(v.us).toEqual({
-      line: { name: '76ers', rank: 8, points: 25312, abbr: 'PHI', ours: true },
+      line: { name: '76ers', rank: 8, points: 25312, abbr: 'PHI', ours: true, move: 2 },
       ahead: { name: 'Wizards', points: 309 },
       behind: { name: 'Knicks', points: 108 },
     })
     expect(v.playoffs).toEqual({ in: false, name: 'Bucks', points: 450 })
+    // colonne « EVO » de la même publication
+    expect(v.since).toBe('2026-12-28')
+    expect(v.east.map((r) => r.move)).toEqual([0, 0, 1, -1, 0, 0, 0, 2, -1, -1, 1, -1, 1, -1, 0])
+    expect(v.west.map((r) => r.move)).toEqual([0, 0, 1, 2, -2, -1, 0, 0, 0, 0, 0, 1, -1, 0, 0])
   })
 
   it('nuit suivante : places et évolutions recomptées dans la conférence, avance sur la 7e', () => {

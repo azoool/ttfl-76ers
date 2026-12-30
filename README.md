@@ -65,8 +65,10 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
   avec l'écart des 76ers sur leurs voisins et sur la zone playoffs (6 premiers ; second trait après la 10e place, comme sur le
   classement publié). La Ligue ne reprend pas les totaux de la page TTFL « Comptes de franchise » : elle compte les scores
   **sans les bonus x2** (déduit des écarts constatés), plus **100 points par confrontation gagnée** (vérifié sur les picks 65
-  et 66 ; 50 chacun en cas d'égalité, supposé). L'appli part du dernier classement publié recopié (`src/lib/ligueBase.ts`) et le
-  relevé Termux y ajoute chaque nuit. Le dernier relevé lu reste visible hors connexion.
+  et 66 ; 50 chacun en cas d'égalité, supposé). L'appli part du dernier classement publié recopié (`src/lib/ligueBase.ts`, avec celui de la veille pour les flèches) et le
+  relevé Termux y ajoute chaque nuit. Dans les deux
+  classements, les flèches comptent les places gagnées ou perdues depuis le classement précédent. Le dernier relevé lu reste
+  visible hors connexion.
 - **Photos des joueurs** : à côté de chaque nom dans Disponibles, Conseils, Prépicks et Scores (avec le logo de l'équipe
   dans le coin pour Scores). Ce sont les portraits officiels NBA servis par ESPN, trouvés avec l'identifiant ESPN du
   joueur (`src/lib/photo.ts`), environ 17 Ko chacun et chargés seulement quand ils approchent de l'écran. Une silhouette
