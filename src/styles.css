@@ -865,7 +865,7 @@ div.leader-row {
 .rank-row:first-child {
   border-top: 0;
 }
-/* Sous ce trait, pas de playoffs. */
+/* Traits du classement publié par la Ligue : après la 6e et la 10e place. */
 .rank-row.cut {
   border-bottom: 2px solid var(--field-border);
 }

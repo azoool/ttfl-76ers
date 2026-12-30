@@ -21,7 +21,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.7.0'
+export const VERSION = '1.8.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -98,6 +98,34 @@ export const FRANCHISES = {
   UTAH: ['UtahJazzFr', 22261],
   WSH: ['Wizards_fr', 22877],
 }
+
+/**
+ * Ligue des Franchises (@LigueTTFL) : dernier classement publié repris tel quel, après la nuit `day`. Les nuits suivantes
+ * s'y ajoutent (voir `ligueRanking`). Pour recaler : recopier un classement plus récent ici ET dans src/lib/ligueBase.ts
+ * (un test vérifie qu'ils sont identiques), puis augmenter VERSION.
+ */
+export const LIGUE_BASE = {
+  day: '2026-12-29', // pick 66
+  points: {
+    IND: 26778, BOS: 26406, CHI: 26059, MIA: 26003, CHA: 25763, MIL: 25762, WSH: 25621, PHI: 25312, NY: 25204, DET: 25056,
+    BKN: 25052, ORL: 25044, ATL: 24822, CLE: 24747, TOR: 24229,
+    OKC: 26084, LAC: 26004, MIN: 25807, POR: 25749, GS: 25744, DEN: 25731, MEM: 25595, LAL: 25468, SA: 25416, PHX: 25254,
+    HOU: 25075, DAL: 24986, UTAH: 24815, SAC: 24775, NO: 24383,
+  },
+}
+/** Noms courts des équipes NBA. L'appli reconnaît le classement de la Ligue à ces noms (« 76ers », et non « 76ersFR »). */
+export const TEAM_NAMES = {
+  ATL: 'Hawks', BKN: 'Nets', BOS: 'Celtics', CHA: 'Hornets', CHI: 'Bulls', CLE: 'Cavaliers', DAL: 'Mavericks', DEN: 'Nuggets',
+  DET: 'Pistons', GS: 'Warriors', HOU: 'Rockets', IND: 'Pacers', LAC: 'Clippers', LAL: 'Lakers', MEM: 'Grizzlies', MIA: 'Heat',
+  MIL: 'Bucks', MIN: 'Timberwolves', NO: 'Pelicans', NY: 'Knicks', OKC: 'Thunder', ORL: 'Magic', PHI: '76ers', PHX: 'Suns',
+  POR: 'Trail Blazers', SA: 'Spurs', SAC: 'Kings', TOR: 'Raptors', UTAH: 'Jazz', WSH: 'Wizards',
+}
+/** Points ajoutés par la Ligue pour une confrontation gagnée ; la moitié à chacun en cas d'égalité (elle compte une demi-victoire). */
+const LIGUE_WIN = 100
+/** Écart toléré entre le gain d'un compte et ses picks affichés ; au-delà, l'équipe a changé de membre dans la nuit. */
+const LIGUE_MAX_GAP = 200
+/** Essais par nuit pour les 30 pages équipe. */
+const LIGUE_MAX_TRIES = 4
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -651,28 +679,114 @@ export function nightCounted(before, after) {
 /** La plupart des comptes ont perdu des points : nouvelle saison, les anciens totaux ne servent plus de repère. */
 const seasonRestarted = (before, after) => nightCounted(after, before)
 
-/**
- * Les matchs d'un jour de deck : 'none' (aucun match qui compte : ni présaison, ni All-Star Game, ni match reporté),
- * 'playing' (pas tous finis) ou 'over'.
- */
-async function nightGames(day, fetchImpl) {
+/** Les matchs d'un jour de deck qui comptent : ni présaison, ni All-Star Game, ni match reporté. */
+async function nightEvents(day, fetchImpl) {
   const res = await fetchImpl(`${ESPN_SCOREBOARD}?dates=${day.replaceAll('-', '')}`, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } })
   if (!res.ok) throw new Error(`ESPN a répondu ${res.status}`)
-  const events = ((await res.json()).events || []).filter((e) => {
+  return ((await res.json()).events || []).filter((e) => {
     const type = e.competitions && e.competitions[0] && e.competitions[0].type
     const status = e.status && e.status.type && e.status.type.name
     return !(e.season && e.season.type === 1) && !(type && type.abbreviation === 'ALLSTAR') && status !== 'STATUS_POSTPONED' && status !== 'STATUS_CANCELED'
   })
+}
+
+/** Où en sont ces matchs : 'none' (aucun), 'playing' (pas tous finis) ou 'over'. */
+async function nightGames(day, fetchImpl) {
+  const events = await nightEvents(day, fetchImpl)
   if (!events.length) return 'none'
   return events.every((e) => !e.status || !e.status.type || e.status.type.state === 'post') ? 'over' : 'playing'
 }
 
+// ─── Ligue des Franchises : les scores de la nuit sans bonus x2, plus 100 points par confrontation gagnée ───
+
+/** Points du dernier pick de chaque membre : { shown, base }, total affiché par TTFL et total sans les bonus x2. */
+export function lastPickPoints(teamDoc) {
+  let shown = 0
+  let base = 0
+  const seen = new Set()
+  for (const li of teamDoc.querySelectorAll('li.member-item')) {
+    const name = textOf(li.querySelector('.rk-name a')).toLowerCase()
+    const m = /\((?:(-?\d+)\s*\*\s*2\s*=\s*)?(-?\d+)\s*pts?\s*\)\s*$/i.exec(textOf(li.querySelector('.rk-lastpick')))
+    if (!name || !m || seen.has(name)) continue
+    seen.add(name)
+    shown += Number(m[2])
+    base += Number(m[1] ?? m[2])
+  }
+  return { shown, base }
+}
+
+/**
+ * Score d'une franchise pour la nuit, sans les bonus x2. Le gain de points du compte (`gain`, si on le connaît) fait foi :
+ * on en retire les points doublés. S'il est très loin des picks affichés, un membre est arrivé ou parti : on garde les picks.
+ */
+export function ligueScore({ shown, base }, gain) {
+  return gain === undefined || Math.abs(gain - shown) > LIGUE_MAX_GAP ? base : gain - (shown - base)
+}
+
+/** Points de Ligue de la nuit : le score de chacun, plus le bonus de victoire des franchises qui s'affrontaient (`pairs`). */
+export function ligueNight(scores, pairs) {
+  const out = { ...scores }
+  for (const [a, b] of pairs) {
+    if (!(a in scores) || !(b in scores)) continue
+    const diff = scores[a] - scores[b]
+    out[a] += diff > 0 ? LIGUE_WIN : diff === 0 ? LIGUE_WIN / 2 : 0
+    out[b] += diff < 0 ? LIGUE_WIN : diff === 0 ? LIGUE_WIN / 2 : 0
+  }
+  return out
+}
+
+/** Affiches de saison régulière d'un jour de deck : [['SAC', 'PHI'], …]. La Ligue change de format aux playoffs. */
+async function liguePairs(day, fetchImpl) {
+  return (await nightEvents(day, fetchImpl))
+    .filter((e) => !e.season || e.season.type === 2)
+    .map((e) => (e.competitions[0].competitors || []).map((c) => c.team && c.team.abbreviation))
+    .filter((p) => p.length === 2 && p.every((a) => a in FRANCHISES))
+}
+
+/** Lit la page des 30 franchises et calcule leurs points de Ligue de la nuit. `gains` : points pris par chaque compte TTFL. */
+async function readLigueNight({ day, jar, fetchImpl, gains = {}, pause = 600, sleep = defaultSleep }) {
+  const pairs = await liguePairs(day, fetchImpl)
+  if (!pairs.length) return {}
+  const scores = {}
+  let scored = 0
+  for (const [abbr, [name, id]] of Object.entries(FRANCHISES)) {
+    await sleep(pause)
+    const doc = parseHTML((await ttflFetch(`${TTFL}/?tpl=equipe&id=${id}`, { jar, fetchImpl })).html).document
+    if (!doc.querySelector('li.member-item')) throw new Error(`page de ${name} illisible`)
+    const picks = lastPickPoints(doc)
+    if (picks.shown >= NIGHT_MIN_GAIN) scored++
+    scores[abbr] = ligueScore(picks, gains[name])
+  }
+  // « (0 pts) » partout : TTFL n'a pas encore mis les scores de la nuit sur ces pages.
+  if (scored * 2 < Object.keys(FRANCHISES).length) throw new Error('scores de la nuit pas encore affichés')
+  return ligueNight(scores, pairs)
+}
+
+/**
+ * Classement de la Ligue après la nuit `day` : la base publiée, plus chaque nuit relevée depuis (`nights` = { jour: points }).
+ * Une nuit absente est sans effet si elle n'avait pas de match ; sinon le total serait faux : { missed }, sans classement.
+ */
+export async function ligueRanking(nights, day, fetchImpl, base = LIGUE_BASE) {
+  const kept = {}
+  const totals = { ...base.points }
+  for (let d = addDays(base.day, 1); d <= day; d = addDays(d, 1)) {
+    if (!nights[d] && (await liguePairs(d, fetchImpl)).length) return { nights, missed: d }
+    kept[d] = nights[d] || {}
+    for (const [abbr, points] of Object.entries(kept[d])) totals[abbr] += points
+  }
+  if (day < base.day) return { nights }
+  const rows = Object.entries(totals)
+    .sort((a, b) => b[1] - a[1])
+    .map(([abbr, points], i) => ({ name: TEAM_NAMES[abbr], rank: i + 1, points, abbr }))
+  return { nights: kept, rows }
+}
+
 /** Envoi des classements à l'appli d'équipe (fonction sync_rankings de Supabase). */
-async function sendRankings(token, { day, members, franchises }, fetchImpl) {
+async function sendRankings(token, { day, members, ligue = [] }, fetchImpl) {
   const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/sync_rankings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-    body: JSON.stringify({ p_token: token, p_date: day, p_members: members, p_franchises: franchises }),
+    body: JSON.stringify({ p_token: token, p_date: day, p_members: members, p_franchises: ligue }),
   })
   if (res.ok) return
   const json = await res.json().catch(() => null)
@@ -690,13 +804,17 @@ async function sendRankings(token, { day, members, franchises }, fetchImpl) {
  * (premier relevé, ou téléphone éteint plusieurs jours). Les classements lus sont alors envoyés tout de suite, et
  * surveillés jusqu'à midi au cas où la mise à jour du jour arriverait ensuite.
  *
+ * Les points des comptes de franchise ne servent qu'à voir si TTFL a compté la nuit : ce qui est envoyé, c'est la place de
+ * chaque membre et, à part, le classement de la Ligue des Franchises (`ligue` : { nights, tries }). Si la Ligue ne peut pas
+ * être calculée, les membres partent quand même.
+ *
  * Un envoi refusé est gardé (`pending`) et retenté sans relire TTFL. Ne lève jamais d'erreur. `force` : relève même si c'est fait.
  */
 export async function runRankings({ config, state = {}, fetchImpl = fetch, notify = async () => {}, now = new Date(), force = false, sleep, pause, log = () => {} }) {
   const { day: today, hour } = parisParts(now)
   const day = addDays(today, -1)
   const before = state.rankings || {}
-  let cur = before.day === day ? before : { day, finished: false, fails: 0, ref: before.ref }
+  let cur = before.day === day ? before : { day, finished: false, fails: 0, ref: before.ref, ligue: { nights: {}, ...before.ligue, tries: 0, done: false } }
   const result = (extra = {}) => ({ ran: false, ...extra, state: { ...state, rankings: cur } })
 
   if (config.rankings === false || hour < RANKINGS_FROM_HOUR) return { ran: false, state }
@@ -718,6 +836,30 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
     cur = { ...cur, pending: undefined, sent: signature(data) }
   }
   const jar = createJar(config.cookies)
+  /** Ajoute à `data` le classement de la Ligue ; un échec se retente aux passages suivants (4 essais au plus). */
+  const withLigue = async (data, gains) => {
+    const ligue = cur.ligue || { nights: {}, tries: 0 }
+    try {
+      let nights = ligue.nights
+      if (day > LIGUE_BASE.day) nights = { ...nights, [day]: await readLigueNight({ day, jar, fetchImpl, gains, pause, sleep }) }
+      cur = { ...cur, ligue: { ...ligue, nights } }
+      const r = await ligueRanking(nights, day, fetchImpl)
+      cur = { ...cur, ligue: { ...ligue, nights: r.nights, done: true, missed: r.missed } }
+      if (r.missed) {
+        log(`Ligue des Franchises : nuit du ${r.missed} non relevée, classement à recaler.`)
+        if (r.missed !== ligue.missed) await notify({ title: 'Ligue des Franchises', content: `La nuit du ${shortDay(r.missed)} n’a pas été relevée : le classement est à recaler dans l’appli.`, quiet: true })
+      }
+      return { ...data, ligue: r.rows || [] }
+    } catch (e) {
+      cur = { ...cur, ligue: { ...ligue, tries: (ligue.tries || 0) + 1 } }
+      log(`Ligue des Franchises : échec, ${(e && e.message) || e}`)
+      // Une relecture ratée ne doit pas effacer le classement déjà calculé pour cette nuit.
+      const known = ligue.nights[day] && (await ligueRanking(ligue.nights, day, fetchImpl).catch(() => null))
+      return known && known.rows ? { ...data, ligue: known.rows } : data
+    }
+  }
+  /** Rien de plus à attendre de la Ligue pour cette nuit. */
+  const ligueOver = () => !!cur.ligue && (!!cur.ligue.done || (cur.ligue.tries || 0) >= LIGUE_MAX_TRIES)
   try {
     if (cur.pending) {
       await publish(cur.pending)
@@ -749,23 +891,32 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
     if (ref && ref.day === day) {
       // Déjà comptée au passage précédent : fini dès que deux lectures de suite sont identiques.
       const same = cur.sent === signature(data)
-      cur = { ...cur, finished: same, ref: { day, points }, pending: same ? undefined : data }
-      if (!same || force) await publish(data)
-      log(same ? `Classements à jour après la nuit du ${day}.` : `Classements : encore modifiés par TTFL (nuit du ${day}), envoyés.`)
+      cur = { ...cur, ref: { day, points } }
+      const out = !same || force || !ligueOver() ? await withLigue(data, gainsOf(cur.prev, points)) : data
+      cur = { ...cur, finished: same && ligueOver() }
+      if (!same || force || out.ligue) {
+        cur = { ...cur, pending: out }
+        await publish(out)
+      }
+      log(same && cur.finished ? `Classements à jour après la nuit du ${day}.` : same ? `Classements : Ligue des Franchises encore à vérifier (nuit du ${day}).` : `Classements : encore modifiés par TTFL (nuit du ${day}), envoyés.`)
       return result({ ran: true, ok: true, ...kept })
     }
 
     const counted = !!ref && nightCounted(ref.points, points)
     if (ref && !counted) {
       // Relevé sans repère sûr ce matin et rien n'a bougé depuis : à midi, on considère que la nuit y était déjà.
-      if (cur.sent && hour >= 12) cur = { ...cur, finished: true, ref: { day, points } }
+      // (Ligue pas encore calculée : le passage suivant la retente.)
+      if (cur.sent && hour >= 12) cur = { ...cur, finished: ligueOver(), ref: { day, points } }
       log(cur.finished ? `Classements à jour après la nuit du ${day}.` : `Classements : TTFL n'a pas encore compté la nuit du ${day}.`)
       return result({ ran: true, ok: true, ...kept })
     }
     const sure = (counted && ref.day === addDays(day, -1)) || hour >= 12
-    cur = { ...cur, ref: { day: sure ? day : null, points }, pending: data }
-    await publish(data)
-    log(`Classements envoyés (nuit du ${day}) : ${data.members.length} membre(s), ${data.franchises.length} comptes de franchise.`)
+    const next = counted && ref.day === addDays(day, -1)
+    cur = { ...cur, ref: { day: sure ? day : null, points }, prev: next ? ref.points : undefined }
+    const out = await withLigue(data, gainsOf(cur.prev, points))
+    cur = { ...cur, pending: out }
+    await publish(out)
+    log(`Classements envoyés (nuit du ${day}) : ${data.members.length} membre(s), Ligue des Franchises ${out.ligue && out.ligue.length ? 'calculée' : 'absente'}.`)
     return result({ ran: true, ok: true, ...kept })
   } catch (e) {
     log(`Classements : échec, ${(e && e.message) || e}`)
@@ -783,6 +934,9 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
     return result({ ran: true, ok: false, error: e })
   }
 }
+
+/** Points pris par chaque compte depuis `before` ; vide si l'on n'a pas les points de la veille. */
+const gainsOf = (before, after) => (before ? Object.fromEntries(Object.keys(after).filter((n) => n in before).map((n) => [n, after[n] - before[n]])) : {})
 
 /** Empreinte courte de ce qui a été envoyé, pour savoir si TTFL a changé quelque chose depuis. */
 const signature = ({ members, franchises }) => [...members, ...franchises].map((r) => `${r.name}:${r.rank}:${r.points}`).join('|')

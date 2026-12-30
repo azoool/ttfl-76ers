@@ -1,104 +1,81 @@
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error programme JavaScript sans types
+import * as termux from '../public/releve-termux.mjs'
 import { FRANCHISE_COLORS, EAST } from '../src/lib/franchises'
-import { aroundUs, formatPoints, franchiseLogo, ordinal, rankingsView, type RankingsSnapshot } from '../src/lib/rankings'
+import { LIGUE_BASE, TEAM_NAMES } from '../src/lib/ligueBase'
+import { formatPoints, franchiseLogo, ordinal, rankingsView, type RankingsSnapshot, type RankRow } from '../src/lib/rankings'
 
-const snap = (date: string, members: [string, number, number][], franchises: [string, number, number, string?][] = []): RankingsSnapshot => ({
+const snap = (date: string, members: [string, number, number][], franchises: RankRow[] = []): RankingsSnapshot => ({
   date,
   updatedAt: `${date}T07:30:00Z`,
   members: members.map(([name, rank, points]) => ({ name, rank, points })),
-  franchises: franchises.map(([name, rank, points, abbr]) => ({ name, rank, points, ...(abbr ? { abbr } : {}) })),
+  franchises,
 })
+/** Classement de la Ligue tel que le relevé l'envoie : la base, plus `gains`. */
+const ligue = (gains: Record<string, number> = {}): RankRow[] =>
+  Object.entries(LIGUE_BASE.points).map(([abbr, p], i) => ({ name: TEAM_NAMES[abbr], rank: i + 1, points: p + (gains[abbr] ?? 0), abbr }))
 
-describe('rankingsView', () => {
-  const before = snap('2026-12-27', [['Alice', 250, 1900], ['Bob', 800, 1700]], [['Afr', 1, 19000, 'ATL'], ['76ersFR', 3, 18000, 'PHI'], ['Bfr', 2, 18010, 'BOS']])
-  const now = snap(
-    '2026-12-28',
-    [['Bob', 810, 1720], ['Chloé', 5000, 900], ['Alice', 244, 1955]],
-    [['Afr', 1, 19300, 'ATL'], ['Bfr', 3, 18200, 'BOS'], ['76ersFR', 2, 18340, 'PHI']],
-  )
+describe('classement individuel', () => {
+  const before = snap('2026-12-30', [['Alice', 250, 1900], ['Bob', 800, 1700]])
+  const now = snap('2026-12-31', [['Bob', 810, 1720], ['Chloé', 5000, 900], ['Alice', 244, 1955]])
 
   it('trie par place, dit qui je suis et les places gagnées ou perdues', () => {
-    const v = rankingsView([before, now], ' alice ')!
-    expect(v).toMatchObject({ date: '2026-12-28', since: '2026-12-27', updatedAt: '2026-12-28T07:30:00Z' })
-    expect(v.members.map((m) => [m.name, m.ours, m.move])).toEqual([
+    const v = rankingsView([before, now], ' alice ').individual!
+    expect(v).toMatchObject({ date: '2026-12-31', since: '2026-12-30', updatedAt: '2026-12-31T07:30:00Z' })
+    expect(v.rows.map((m) => [m.name, m.ours, m.move])).toEqual([
       ['Alice', true, 6],
       ['Bob', false, -10],
       ['Chloé', false, undefined], // absente du classement précédent
     ])
   })
 
-  it('situe les 76ers entre leurs voisins', () => {
-    const v = rankingsView([now, before])!
-    expect(v.us).toEqual({
-      line: { name: '76ersFR', rank: 2, points: 18340, abbr: 'PHI', ours: true, move: 1 },
-      ahead: { name: 'Afr', points: 960 },
-      behind: { name: 'Bfr', points: 140 },
-    })
-  })
-
-  it('un seul relevé : pas d’évolution inventée ; aucun relevé : rien', () => {
-    const v = rankingsView([now])!
+  it('un seul relevé : pas d’évolution inventée ; aucun relevé : rien, mais la Ligue reste affichée', () => {
+    const v = rankingsView([now]).individual!
     expect(v.since).toBeUndefined()
-    expect(v.members.every((m) => m.move === undefined)).toBe(true)
-    expect(rankingsView([])).toBeNull()
-  })
-
-  it('premiers, derniers, ou absents du classement des franchises', () => {
-    const first = rankingsView([snap('2026-12-28', [], [['76ersFR', 1, 100, 'PHI'], ['Afr', 2, 90, 'ATL']])])!
-    expect(first.us).toMatchObject({ ahead: undefined, behind: { name: 'Afr', points: 10 } })
-    expect(rankingsView([snap('2026-12-28', [['Alice', 1, 1]], [['Afr', 1, 90, 'ATL']])])!.us).toBeUndefined()
+    expect(v.rows.every((m) => m.move === undefined)).toBe(true)
+    expect(rankingsView([]).individual).toBeUndefined()
+    expect(rankingsView([]).ligue.date).toBe(LIGUE_BASE.day)
   })
 })
 
-describe('conférence Est', () => {
-  /** Les 30 équipes : l'Est aux places impaires, l'Ouest entre elles ; les 76ers à la place `at` de l'Est. */
-  const table = (at: number, gain = 0): [string, number, number, string][] => {
-    const others = EAST.filter((a) => a !== 'PHI')
-    const east = [...others.slice(0, at - 1), 'PHI', ...others.slice(at - 1)]
-    const west = Object.keys(FRANCHISE_COLORS).filter((a) => !EAST.includes(a))
-    return east.flatMap((a, i): [string, number, number, string][] => [
-      [`${a}fr`, 2 * i + 1, 20000 - 200 * i + gain, a],
-      [`${west[i]}fr`, 2 * i + 2, 19900 - 200 * i + gain, west[i]],
-    ])
-  }
-
-  it('15 équipes de chaque côté', () => {
+describe('Ligue des Franchises', () => {
+  it('le relevé et l’appli partent du même classement publié, 15 équipes par conférence', () => {
+    expect(termux.LIGUE_BASE).toEqual(LIGUE_BASE)
+    expect(termux.TEAM_NAMES).toEqual(TEAM_NAMES)
+    expect(Object.keys(LIGUE_BASE.points).sort()).toEqual(Object.keys(FRANCHISE_COLORS).sort())
+    expect(Object.keys(TEAM_NAMES).sort()).toEqual(Object.keys(FRANCHISE_COLORS).sort())
     expect(EAST).toHaveLength(15)
-    expect(EAST.every((a) => a in FRANCHISE_COLORS)).toBe(true)
   })
 
-  it('recompte les places et les évolutions dans la conférence, et l’avance sur la 9e', () => {
-    const v = rankingsView([snap('2026-12-28', [], table(4, 300)), snap('2026-12-27', [], table(6))])!
-    expect(v.east!.map((r) => r.rank)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1))
-    expect(v.us!.line).toMatchObject({ rank: 7, move: 4 })
-    expect(v.usEast).toMatchObject({ line: { rank: 4, move: 2 }, ahead: { points: 200 }, behind: { points: 200 } })
-    expect(v.playoffs).toEqual({ in: true, name: v.east![8].name, points: 1000 })
+  it('reproduit le classement publié du pick 66', () => {
+    const v = rankingsView([]).ligue
+    expect(v.east.map((r) => r.name)).toEqual(['Pacers', 'Celtics', 'Bulls', 'Heat', 'Hornets', 'Bucks', 'Wizards', '76ers', 'Knicks', 'Pistons', 'Nets', 'Magic', 'Hawks', 'Cavaliers', 'Raptors'])
+    expect(v.west.map((r) => r.name)).toEqual(['Thunder', 'Clippers', 'Timberwolves', 'Trail Blazers', 'Warriors', 'Nuggets', 'Grizzlies', 'Lakers', 'Spurs', 'Suns', 'Rockets', 'Mavericks', 'Jazz', 'Kings', 'Pelicans'])
+    expect(v.us).toEqual({
+      line: { name: '76ers', rank: 8, points: 25312, abbr: 'PHI', ours: true },
+      ahead: { name: 'Wizards', points: 309 },
+      behind: { name: 'Knicks', points: 108 },
+    })
+    expect(v.playoffs).toEqual({ in: false, name: 'Bucks', points: 450 })
   })
 
-  it('hors des 8 premiers : le retard sur la 8e', () => {
-    const v = rankingsView([snap('2026-12-28', [], table(11))])!
-    expect(v.playoffs).toEqual({ in: false, name: v.east![7].name, points: 600 })
+  it('nuit suivante : places et évolutions recomptées dans la conférence, avance sur la 7e', () => {
+    const v = rankingsView([snap('2026-12-30', [], ligue({ PHI: 1000 }))]).ligue
+    expect(v).toMatchObject({ date: '2026-12-30', since: LIGUE_BASE.day })
+    expect(v.us!.line).toMatchObject({ rank: 3, move: 5 })
+    expect(v.playoffs).toEqual({ in: true, name: 'Bucks', points: 550 })
   })
 
-  it('un compte non rattaché à sa franchise : pas de classement de conférence faux', () => {
-    const rows = table(4).map((r, i) => (i === 0 ? (r.slice(0, 3) as [string, number, number]) : r))
-    const v = rankingsView([snap('2026-12-28', [], rows)])!
-    expect(v).toMatchObject({ east: undefined, usEast: undefined, playoffs: undefined })
-    expect(v.us!.line.rank).toBe(7)
+  it('indépendant du classement individuel : une nuit sans Ligue garde la dernière connue', () => {
+    const v = rankingsView([snap('2026-12-31', [['Alice', 1, 1]]), snap('2026-12-30', [], ligue({ PHI: 5 }))])
+    expect(v.individual!.date).toBe('2026-12-31')
+    expect(v.ligue.date).toBe('2026-12-30')
   })
-})
 
-describe('aroundUs', () => {
-  const table = (at: number, n = 30) => {
-    const s = snap('2026-12-28', [], Array.from({ length: n }, (_, i) => [`T${i + 1}`, i + 1, 1000 - i, i + 1 === at ? 'PHI' : 'ATL']))
-    return aroundUs(rankingsView([s])!.franchises).map((r) => r.rank)
-  }
-  it('montre deux équipes de chaque côté, toujours cinq lignes', () => {
-    expect(table(8)).toEqual([6, 7, 8, 9, 10])
-    expect(table(1)).toEqual([1, 2, 3, 4, 5])
-    expect(table(30)).toEqual([26, 27, 28, 29, 30])
-    expect(table(2, 3)).toEqual([1, 2, 3])
-    expect(table(99)).toEqual([1, 2, 3, 4, 5])
+  it('ignore les anciens relevés (totaux TTFL) et ceux que le classement publié remplace', () => {
+    const old = ligue({ PHI: 9000 }).map((r) => ({ ...r, name: `${r.name}FR` }))
+    expect(rankingsView([snap('2026-12-30', [], old)]).ligue.date).toBe(LIGUE_BASE.day)
+    expect(rankingsView([snap(LIGUE_BASE.day, [], ligue({ PHI: 9000 }))]).ligue.us!.line.points).toBe(25312)
   })
 })
 
