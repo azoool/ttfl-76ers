@@ -21,7 +21,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.10.0'
+export const VERSION = '1.11.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -59,13 +59,13 @@ export const NIGHT_RETRY_MS = 7 * 60_000
 const RANKINGS_FROM_HOUR = 8
 const RANKINGS_TO_HOUR = 20
 /**
- * Android espace les passages quand le téléphone dort. Le premier passage à partir de 5 h reste donc sur place, téléphone
- * éveillé, et fait lui-même un passage par quart d'heure pile jusqu'à ce que les classements soient à jour (midi au plus tard).
+ * Android peut ne plus rien lancer quand le téléphone dort (constaté : plus de 6 h sans aucun passage). Après un
+ * soir de match, le passage qui a relevé la nuit (sinon le premier après minuit) reste donc sur place, téléphone éveillé, et
+ * fait lui-même un passage par quart d'heure pile jusqu'à ce que les classements soient à jour (midi au plus tard).
  */
-const MORNING_FROM_HOUR = 5
 const MORNING_TO_HOUR = 12
 const QUARTER_MS = 15 * 60_000
-const MORNING_MAX_PASSES = ((MORNING_TO_HOUR - MORNING_FROM_HOUR) * 3_600_000) / QUARTER_MS + 1
+const MORNING_MAX_PASSES = (MORNING_TO_HOUR * 3_600_000) / QUARTER_MS + 1
 /** Une page illisible ou un refus ne doit pas faire interroger TTFL toute la journée : 16 échecs (4 h), puis on attend demain. */
 const RANKINGS_MAX_FAILS = 16
 /** Points gagnés en une nuit par un compte de franchise (10 picks) : bien plus que 50 ; une correction de score, bien moins. */
@@ -1275,8 +1275,8 @@ function alive(pid) {
 /**
  * Un passage de la tâche planifiée. Quand 00:03 approche (moins de 90 min), le passage reste sur place,
  * téléphone éveillé (verrou de Termux), jusqu'à 00:03, puis relève : TTFL montre alors les picks de
- * tout le monde. Si rien n'est encore visible, deuxième essai 7 min plus tard ; ensuite, les passages suivants prennent
- * le relais. Un seul passage attend à la fois.
+ * tout le monde. Si rien n'est encore visible, deuxième essai 7 min plus tard. Il veille ensuite, un essai par quart
+ * d'heure, jusqu'à la mise à jour des classements au matin. Un seul passage reste sur place à la fois.
  */
 export async function cmdRun(dir, io = {}) {
   const code = await relever(dir, io)
@@ -1305,12 +1305,13 @@ async function autoUpdate(dir, { fetchImpl = fetch, notify = makeNotifier(), clo
   }
 }
 
-/** Est-on le matin, avec des classements pas encore à jour ? */
+/** Est-on entre minuit et midi, après un soir de match, avec des classements pas encore à jour ? */
 function morningPending(p, config, now) {
   const { day, hour } = parisParts(now)
-  if (config.rankings === false || hour < MORNING_FROM_HOUR || hour >= MORNING_TO_HOUR) return false
-  const done = readJson(p.state, {}).rankings
-  return !(done && done.day === addDays(day, -1) && done.finished)
+  if (config.rankings === false || hour >= MORNING_TO_HOUR) return false
+  const { rankings: done, deadlines = {} } = readJson(p.state, {})
+  const eve = addDays(day, -1)
+  return deadlines[eve] !== 'none' && !(done && done.day === eve && done.finished)
 }
 
 async function relever(dir, { force = false, notify = makeNotifier(), fetchImpl = fetch, sleep = defaultSleep, clock = () => new Date(), wake = wakeLock, pause } = {}) {
@@ -1336,60 +1337,59 @@ async function relever(dir, { force = false, notify = makeNotifier(), fetchImpl 
     return result
   }
   const once = (opts) => pass(runOnce, opts)
-  const holder = readJson(p.state, {}).morning
-  if (!force && holder && holder.day === parisParts(clock()).day && holder.pid !== process.pid && alive(holder.pid)) {
+  const save = (changes) => writePrivate(p.state, JSON.stringify({ ...readJson(p.state, {}), ...changes }, null, 2))
+  /** Un autre passage est-il sur place ? Passé `until`, son numéro de processus a pu être repris : on ne s'y fie plus. */
+  const busy = (other, until) => !!other && other.pid !== process.pid && clock().getTime() < until && alive(other.pid)
+  /** Un autre passage veille-t-il sur les classements ? Il le note à chaque quart d'heure. */
+  const watched = () => {
+    const { morning } = readJson(p.state, {})
+    return busy(morning, Date.parse(morning && morning.at) + 2 * QUARTER_MS)
+  }
+  if (!force && watched()) {
     log('Un passage suit déjà les classements du matin.')
     return 0
-  }
-
-  /** Un passage par quart d'heure, sur place, jusqu'à ce que les classements soient à jour. Les autres passages s'abstiennent. */
-  const morningWatch = async (code) => {
-    writePrivate(p.state, JSON.stringify({ ...readJson(p.state, {}), morning: { day: parisParts(clock()).day, pid: process.pid } }, null, 2))
-    await wake(true)
-    try {
-      log('Classements : téléphone éveillé, un essai par quart d’heure à partir de 8 h.')
-      for (let i = 0; i < MORNING_MAX_PASSES && morningPending(p, config, clock()); i++) {
-        await sleep(QUARTER_MS - (clock().getTime() % QUARTER_MS))
-        const r = await once({ gap: RETRY_GAP_MS })
-        if (r.ran) code = r.ok ? 0 : 1
-        await pass(runRankings)
-      }
-    } finally {
-      const { morning, ...rest } = readJson(p.state, {})
-      writePrivate(p.state, JSON.stringify(rest, null, 2))
-      await wake(false)
-    }
-    return code
   }
 
   let result = await once({ force, gap: RETRY_GAP_MS })
   let code = result.ran && !result.ok ? 1 : 0
   await pass(runRankings, { force })
   const wait = result.wait
-  if (!wait) return !force && morningPending(p, config, clock()) ? morningWatch(code) : code
-
-  const state = readJson(p.state, {})
-  const other = state.waiting
-  if (other && other.day === wait.day && other.pid !== process.pid && alive(other.pid)) {
-    log(`Relevé de la nuit déjà en attente jusqu'à ${hm(other.until)}.`)
+  const { waiting: other } = readJson(p.state, {})
+  if (busy(other, Date.parse(other && other.until) + QUARTER_MS)) {
+    if (wait) log(`Relevé de la nuit déjà en attente jusqu'à ${hm(other.until)}.`)
     return code
   }
-  writePrivate(p.state, JSON.stringify({ ...state, waiting: { day: wait.day, until: wait.until, pid: process.pid } }, null, 2))
+  const pending = () => !force && !watched() && morningPending(p, config, clock())
+  if (!wait && !pending()) return code
+
+  // Un seul verrou pour toute la nuit : le rendre entre le relevé de 00:03 et les classements laisserait le téléphone s'endormir.
   await wake(true)
   try {
-    log(`Attente jusqu'à ${hm(wait.until)}, téléphone éveillé.`)
-    await sleep(Math.max(0, Date.parse(wait.until) - clock().getTime()))
-    result = await once()
-    const night = result.state && result.state.night
-    if (result.ran && night && night.day === wait.day && !night.finished) {
-      await sleep(NIGHT_RETRY_MS)
+    if (wait) {
+      save({ waiting: { day: wait.day, until: wait.until, pid: process.pid } })
+      log(`Attente jusqu'à ${hm(wait.until)}, téléphone éveillé.`)
+      await sleep(Math.max(0, Date.parse(wait.until) - clock().getTime()))
       result = await once()
+      const night = result.state && result.state.night
+      if (result.ran && night && night.day === wait.day && !night.finished) {
+        await sleep(NIGHT_RETRY_MS)
+        result = await once()
+      }
+      code = result.ran && !result.ok ? 1 : 0
     }
-    code = result.ran && !result.ok ? 1 : 0
+    if (pending()) log(`Classements : téléphone éveillé, un essai par quart d’heure à partir de ${RANKINGS_FROM_HOUR} h.`)
+    for (let i = 0; i < MORNING_MAX_PASSES && pending(); i++) {
+      save({ morning: { pid: process.pid, at: clock().toISOString() }, waiting: undefined })
+      await sleep(QUARTER_MS - (clock().getTime() % QUARTER_MS))
+      const r = await once({ gap: RETRY_GAP_MS })
+      if (r.ran) code = r.ok ? 0 : 1
+      await pass(runRankings)
+    }
   } finally {
-    const { waiting, ...rest } = readJson(p.state, {})
-    writePrivate(p.state, JSON.stringify(rest, null, 2))
-    await wake(false)
+    const { waiting, morning } = readJson(p.state, {})
+    const mine = (x) => !!x && x.pid === process.pid
+    save({ ...(mine(waiting) && { waiting: undefined }), ...(mine(morning) && { morning: undefined }) })
+    if (!watched()) await wake(false)
   }
   return code
 }
@@ -1409,6 +1409,7 @@ async function cmdStatus(dir) {
   console.log(`Version : ${VERSION}${config && config.autoUpdate === false ? ' (mise à jour automatique coupée)' : ', mise à jour automatique'}`)
   console.log(`Dernier relevé réussi : ${state.lastOk || 'jamais'}`)
   if (state.waiting) console.log(`Relevé de la nuit en attente jusqu'à ${hm(state.waiting.until)}.`)
+  if (state.morning && state.morning.at) console.log(`Téléphone gardé éveillé pour les classements (dernier signe : ${hm(state.morning.at)}).`)
   if (state.night) {
     const n = state.night
     console.log(`Dernière nuit : ${n.day} — ${n.found ? `${n.found} pick(s) reçu(s)` : n.finished ? 'TTFL n’affichait aucun pick' : 'en attente'} (${n.attempts} essai(s))`)

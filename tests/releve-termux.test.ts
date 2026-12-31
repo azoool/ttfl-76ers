@@ -730,7 +730,7 @@ describe('cmdRun : attente de la fermeture du deck', () => {
     const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
     const dir = mkdtempSync(join(tmpdir(), 'ttfl-wait-'))
-    writeFileSync(join(dir, 'config.json'), JSON.stringify(config({ night: true })))
+    writeFileSync(join(dir, 'config.json'), JSON.stringify(config({ night: true, rankings: false })))
     writeFileSync(join(dir, 'state.json'), JSON.stringify(state))
     copyFileSync(join(__dirname, '..', 'public', 'ttfl-releve.user.js'), join(dir, 'ttfl-releve.user.js'))
     let t = new Date('2026-12-09T22:30:00Z').getTime() // 23 h 30 à Paris, fermeture à minuit
@@ -1461,14 +1461,14 @@ describe('classements', () => {
 
   describe('le matin, téléphone éveillé', () => {
     /** Lance cmdRun avec une horloge qui n'avance que pendant les attentes ; `counts` : quand TTFL compte la nuit. */
-    async function morningRun(start: string, counts: string, { pid, conf = {}, force = false }: { pid?: number; conf?: Record<string, unknown>; force?: boolean } = {}) {
+    async function morningRun(start: string, counts: string, { eve = false, more = {}, conf = {}, force = false }: { eve?: boolean; more?: Record<string, unknown>; conf?: Record<string, unknown>; force?: boolean } = {}) {
       const dir = mkdtempSyncNode(join(tmpdirNode(), 'ttfl-matin-'))
       writeFileSyncNode(join(dir, 'ttfl-releve.user.js'), readFileSyncNode(join(__dirname, '..', 'public', 'ttfl-releve.user.js'), 'utf8'))
       writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false, autoUpdate: false, ...conf })))
-      const state = { lastOk: '2026-12-10', ...known(), ...(pid ? { morning: { day: '2026-12-10', pid } } : {}) }
+      const state = { lastOk: eve ? D : '2026-12-10', ...known(), ...more }
       writeFileSyncNode(join(dir, 'state.json'), JSON.stringify(state))
       const inner = world()
-      let now = paris(start).getTime()
+      let now = paris(start, eve ? D : undefined).getTime()
       const reads: string[] = []
       const sentAt: string[] = []
       const awake: boolean[] = []
@@ -1489,13 +1489,23 @@ describe('classements', () => {
       return { reads, sentAt, awake, end: hhmm(), state: JSON.parse(readFileSyncNode(join(dir, 'state.json'), 'utf8')) }
     }
 
-    it('un passage à 5 h 50 suffit : essais à 8 h, 8 h 15, 8 h 30…, envoi dès que TTFL a compté la nuit', async () => {
-      const r = await morningRun('05:50', '08:20')
-      expect(r.reads).toEqual(['08:00', '08:15', '08:30', '08:45'])
-      expect(r.sentAt).toEqual(['08:30'])
-      expect(r.awake).toEqual([true, false])
+    it('Android ne lance plus rien après minuit : le passage du soir veille jusqu’aux classements', async () => {
+      const r = await morningRun('23:30', '07:00', { eve: true, conf: { night: true } })
+      expect(r.reads).toEqual(['08:00', '08:15'])
+      expect(r.sentAt).toEqual(['08:00'])
+      expect(r.awake).toEqual([true, false]) // jamais rendormi entre le relevé de 00:03 et 8 h
       expect(r.state.rankings.finished).toBe(true)
+      expect(r.state.waiting).toBeUndefined()
       expect(r.state.morning).toBeUndefined()
+    })
+
+    it('un seul passage dans la nuit suffit : essais à 8 h, 8 h 15, 8 h 30…, envoi dès que TTFL a compté la nuit', async () => {
+      for (const start of ['00:40', '03:18', '05:50']) {
+        const r = await morningRun(start, '08:20')
+        expect(r.reads).toEqual(['08:00', '08:15', '08:30', '08:45'])
+        expect(r.sentAt).toEqual(['08:30'])
+        expect(r.awake).toEqual([true, false])
+      }
     })
 
     it('TTFL en retard : continue après 9 h, puis rend la main à midi', async () => {
@@ -1506,17 +1516,30 @@ describe('classements', () => {
       expect(never.awake).toEqual([true, false])
     })
 
-    it('un seul passage veille à la fois ; un passage interrompu est remplacé', async () => {
-      const busy = await morningRun('08:07', '08:00', { pid: process.ppid })
+    it('un seul passage veille à la fois', async () => {
+      const at = paris('08:00').toISOString()
+      const busy = await morningRun('08:07', '08:00', { more: { morning: { pid: process.ppid, at } } })
       expect(busy.reads).toEqual([])
       expect(busy.awake).toEqual([])
-      expect((await morningRun('08:07', '08:00', { pid: 2 ** 22 + 1 })).sentAt).toEqual(['08:07'])
+      // 00:05 : le passage du soir est encore sur le relevé de la nuit, c'est lui qui veillera
+      const night = await morningRun('00:05', '08:00', { more: { waiting: { day: D, until: paris('00:03').toISOString(), pid: process.ppid } } })
+      expect(night.awake).toEqual([])
     })
 
-    it('ni avant 5 h, ni classements coupés, ni relevé forcé : pas d’attente', async () => {
-      expect((await morningRun('04:30', '08:00')).awake).toEqual([])
+    it('un passage arrêté par Android est remplacé, même si son numéro a été repris', async () => {
+      const at = paris('08:00').toISOString()
+      expect((await morningRun('08:07', '08:00', { more: { morning: { pid: 2 ** 22 + 1, at } } })).sentAt).toEqual(['08:07'])
+      const old = paris('07:30').toISOString()
+      expect((await morningRun('08:07', '08:00', { more: { morning: { pid: process.ppid, at: old } } })).sentAt).toEqual(['08:07'])
+      const waiting = { day: D, until: paris('00:03').toISOString(), pid: process.ppid }
+      expect((await morningRun('01:00', '07:00', { more: { waiting } })).sentAt).toEqual(['08:00'])
+    })
+
+    it('ni après une soirée sans match, ni classements coupés, ni relevé forcé, ni l’après-midi : pas d’attente', async () => {
+      expect((await morningRun('00:40', '08:00', { more: { deadlines: { [D]: 'none' } } })).awake).toEqual([])
       expect((await morningRun('08:07', '08:00', { conf: { rankings: false } })).awake).toEqual([])
       expect((await morningRun('08:07', '23:00', { force: true })).awake).toEqual([])
+      expect((await morningRun('12:07', '23:00')).awake).toEqual([])
     })
   })
 })

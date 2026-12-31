@@ -127,9 +127,10 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     augmenter `VERSION`. Le classement individuel n'en dépend pas.
     Le premier jour, ou après un jour sans relevé (version 1.9.0), les places de la veille sont reconstituées avec l'évolution que
     TTFL affiche à côté de chaque membre, pour montrer tout de suite les flèches du classement individuel.
-    Depuis la version 1.10.0, le premier passage de la tâche à partir de 5 h reste sur place, téléphone éveillé (verrou de Termux),
-    et essaie lui-même à 8 h, 8 h 15, 8 h 30… jusqu'à la mise à jour : Android retarde sinon les passages d'un téléphone qui dort.
-    À midi, il rend la main aux passages normaux.
+    Depuis la version 1.11.0, après un soir de match, le passage qui a relevé la nuit à 00:03 (sinon le premier après minuit) reste
+    sur place, téléphone éveillé (verrou de Termux), et essaie lui-même à 8 h, 8 h 15, 8 h 30… jusqu'à la mise à jour : Android peut
+    sinon ne plus lancer aucun passage pendant plus de 6 h. Cela consomme un peu de batterie.
+    À midi, il rend la main aux passages normaux ; s'il est arrêté, le passage suivant le remplace.
     `"rankings": false` dans `config.json` coupe : la tâche revient alors à un passage toutes les 30 min (3 h sans relevé
     de la nuit).
   - Mise à jour automatique (version 1.4.0 et suivantes) : au plus toutes les 6 h, après le relevé, le programme lit la
