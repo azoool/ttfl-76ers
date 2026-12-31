@@ -21,7 +21,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHTML } from 'linkedom'
 
-export const VERSION = '1.9.1'
+export const VERSION = '1.10.0'
 
 const TTFL = 'https://fantasy.trashtalk.co'
 /** Site de l'appli d'équipe : le programme y récupère ses mises à jour. */
@@ -55,11 +55,19 @@ export const NIGHT_DELAY_MS = 3 * 60_000
 export const NIGHT_WAIT_MAX_MS = 90 * 60_000
 /** Si TTFL ne montre encore aucun pick, deuxième essai 7 min plus tard, pendant la même attente. */
 export const NIGHT_RETRY_MS = 7 * 60_000
-/** Classements : cherchés de 7 h (les matchs de la nuit finissent vers cette heure-là) à 20 h, heure de Paris. */
-const RANKINGS_FROM_HOUR = 7
+/** Classements : premier essai à 8 h (heure de Paris), puis tous les quarts d'heure jusqu'à la mise à jour, 20 h au plus tard. */
+const RANKINGS_FROM_HOUR = 8
 const RANKINGS_TO_HOUR = 20
-/** Une page illisible ou un refus ne doit pas faire interroger TTFL toute la journée : 8 échecs, puis on attend demain. */
-const RANKINGS_MAX_FAILS = 8
+/**
+ * Android espace les passages quand le téléphone dort. Le premier passage à partir de 5 h reste donc sur place, téléphone
+ * éveillé, et fait lui-même un passage par quart d'heure pile jusqu'à ce que les classements soient à jour (midi au plus tard).
+ */
+const MORNING_FROM_HOUR = 5
+const MORNING_TO_HOUR = 12
+const QUARTER_MS = 15 * 60_000
+const MORNING_MAX_PASSES = ((MORNING_TO_HOUR - MORNING_FROM_HOUR) * 3_600_000) / QUARTER_MS + 1
+/** Une page illisible ou un refus ne doit pas faire interroger TTFL toute la journée : 16 échecs (4 h), puis on attend demain. */
+const RANKINGS_MAX_FAILS = 16
 /** Points gagnés en une nuit par un compte de franchise (10 picks) : bien plus que 50 ; une correction de score, bien moins. */
 const NIGHT_MIN_GAIN = 50
 const REMEMBER_COOKIES = ['TTFLmail', 'TTFLhash']
@@ -125,7 +133,7 @@ const LIGUE_WIN = 100
 /** Écart toléré entre le gain d'un compte et ses picks affichés ; au-delà, l'équipe a changé de membre dans la nuit. */
 const LIGUE_MAX_GAP = 200
 /** Essais par nuit pour les 30 pages équipe. */
-const LIGUE_MAX_TRIES = 4
+const LIGUE_MAX_TRIES = 8
 /** Essais pour envoyer le classement individuel de la veille, reconstitué. */
 const SEED_MAX_TRIES = 4
 
@@ -819,7 +827,7 @@ async function sendRankings(token, { day, members, ligue = [] }, fetchImpl) {
 
 /**
  * Un passage pour les classements, qui comptent la nuit d'hier une fois que TTFL les a mis à jour (dans la matinée, sans
- * heure fixe). De 7 h à 20 h, tant que ce n'est pas fait, chaque passage relit deux pages et les compare aux points
+ * heure fixe). De 8 h à 20 h, tant que ce n'est pas fait, chaque passage relit deux pages et les compare aux points
  * d'avant (`ref`). Mis à jour : envoi, puis un dernier passage vérifie que rien n'a encore bougé. TTFL n'est pas consulté
  * les lendemains sans match, ni avant la fin des matchs de la nuit.
  *
@@ -861,7 +869,7 @@ export async function runRankings({ config, state = {}, fetchImpl = fetch, notif
     cur = { ...cur, pending: undefined, sent: signature(data) }
   }
   const jar = createJar(config.cookies)
-  /** Ajoute à `data` le classement de la Ligue ; un échec se retente aux passages suivants (4 essais au plus). */
+  /** Ajoute à `data` le classement de la Ligue ; un échec se retente aux passages suivants (8 essais au plus). */
   const withLigue = async (data, gains) => {
     const ligue = cur.ligue || { nights: {}, tries: 0 }
     try {
@@ -1130,7 +1138,7 @@ const HELP = `TTFL 76ersFR — relevé des picks (Termux) v${VERSION}
   node releve-termux.mjs remove     annule la tâche planifiée
   node releve-termux.mjs update     cherche une mise à jour tout de suite (sinon : toute seule, toutes les 6 h ;
                                     « "autoUpdate": false » dans config.json pour la couper)
-Classements : cherchés toutes les 15 min à partir de 7 h, jusqu'à leur mise à jour par TTFL
+Classements : cherchés toutes les 15 min à partir de 8 h, jusqu'à leur mise à jour par TTFL
 (« "rankings": false » dans config.json pour ne plus les relever).
 
 Fichiers (dossier du programme) : config.json (cookies et code, confidentiels), state.json, run.log.`
@@ -1297,6 +1305,14 @@ async function autoUpdate(dir, { fetchImpl = fetch, notify = makeNotifier(), clo
   }
 }
 
+/** Est-on le matin, avec des classements pas encore à jour ? */
+function morningPending(p, config, now) {
+  const { day, hour } = parisParts(now)
+  if (config.rankings === false || hour < MORNING_FROM_HOUR || hour >= MORNING_TO_HOUR) return false
+  const done = readJson(p.state, {}).rankings
+  return !(done && done.day === addDays(day, -1) && done.finished)
+}
+
 async function relever(dir, { force = false, notify = makeNotifier(), fetchImpl = fetch, sleep = defaultSleep, clock = () => new Date(), wake = wakeLock, pause } = {}) {
   const p = paths(dir)
   trimLog(p.log)
@@ -1320,12 +1336,37 @@ async function relever(dir, { force = false, notify = makeNotifier(), fetchImpl 
     return result
   }
   const once = (opts) => pass(runOnce, opts)
+  const holder = readJson(p.state, {}).morning
+  if (!force && holder && holder.day === parisParts(clock()).day && holder.pid !== process.pid && alive(holder.pid)) {
+    log('Un passage suit déjà les classements du matin.')
+    return 0
+  }
+
+  /** Un passage par quart d'heure, sur place, jusqu'à ce que les classements soient à jour. Les autres passages s'abstiennent. */
+  const morningWatch = async (code) => {
+    writePrivate(p.state, JSON.stringify({ ...readJson(p.state, {}), morning: { day: parisParts(clock()).day, pid: process.pid } }, null, 2))
+    await wake(true)
+    try {
+      log('Classements : téléphone éveillé, un essai par quart d’heure à partir de 8 h.')
+      for (let i = 0; i < MORNING_MAX_PASSES && morningPending(p, config, clock()); i++) {
+        await sleep(QUARTER_MS - (clock().getTime() % QUARTER_MS))
+        const r = await once({ gap: RETRY_GAP_MS })
+        if (r.ran) code = r.ok ? 0 : 1
+        await pass(runRankings)
+      }
+    } finally {
+      const { morning, ...rest } = readJson(p.state, {})
+      writePrivate(p.state, JSON.stringify(rest, null, 2))
+      await wake(false)
+    }
+    return code
+  }
 
   let result = await once({ force, gap: RETRY_GAP_MS })
   let code = result.ran && !result.ok ? 1 : 0
   await pass(runRankings, { force })
   const wait = result.wait
-  if (!wait) return code
+  if (!wait) return !force && morningPending(p, config, clock()) ? morningWatch(code) : code
 
   const state = readJson(p.state, {})
   const other = state.waiting

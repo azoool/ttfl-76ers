@@ -114,19 +114,22 @@ Fonctionne sur Android et iPhone : un lien à partager, rien à télécharger su
     TTFL ne montre encore rien ; un seul passage attend à la fois. `node releve-termux.mjs night off` coupe le relevé de la nuit.
     Android peut retarder la tâche quand le téléphone dort (mode Doze) : si aucun passage n'a lieu dans
     l'heure et demie avant minuit, le relevé de la nuit part au passage suivant.
-  - **Classements** (version 1.7.0 et suivantes ; Ligue des Franchises : 1.8.0) : à partir de 7 h, une fois les matchs de la nuit finis (scoreboard ESPN),
+  - **Classements** (version 1.7.0 et suivantes ; Ligue des Franchises : 1.8.0) : à partir de 8 h, une fois les matchs de la nuit finis (scoreboard ESPN),
     le programme lit à chaque passage deux pages TTFL, la page de l'équipe et le classement des comptes de franchise, et les
     compare au relevé précédent. TTFL est « à jour » quand au moins la moitié des comptes ont pris 50 points ou plus (une
     petite correction ne compte pas). Il lit alors la page des 30 franchises (une demi-minute environ) pour calculer les points de Ligue de la nuit,
     envoie les classements à `sync_rankings`, vérifie au passage suivant que
     rien n'a rebougé, et s'arrête jusqu'au lendemain. Si l'envoi échoue, il le retente sans relire TTFL. Il abandonne à 20 h ou
-    après 8 lectures impossibles, avec une notification discrète. Au premier lancement, sans point de comparaison, il
+    après 16 lectures impossibles, avec une notification discrète. Au premier lancement, sans point de comparaison, il
     envoie tout de suite les classements du moment et surveille jusqu'à midi. Rien n'est lu un lendemain de jour sans match.
     Si une nuit de matchs manque (téléphone éteint toute la journée), le classement de la Ligue s'arrête à la nuit d'avant :
     recopier un classement publié plus récent dans `LIGUE_BASE` (`public/releve-termux.mjs` et `src/lib/ligueBase.ts`) et
     augmenter `VERSION`. Le classement individuel n'en dépend pas.
     Le premier jour, ou après un jour sans relevé (version 1.9.0), les places de la veille sont reconstituées avec l'évolution que
     TTFL affiche à côté de chaque membre, pour montrer tout de suite les flèches du classement individuel.
+    Depuis la version 1.10.0, le premier passage de la tâche à partir de 5 h reste sur place, téléphone éveillé (verrou de Termux),
+    et essaie lui-même à 8 h, 8 h 15, 8 h 30… jusqu'à la mise à jour : Android retarde sinon les passages d'un téléphone qui dort.
+    À midi, il rend la main aux passages normaux.
     `"rankings": false` dans `config.json` coupe : la tâche revient alors à un passage toutes les 30 min (3 h sans relevé
     de la nuit).
   - Mise à jour automatique (version 1.4.0 et suivantes) : au plus toutes les 6 h, après le relevé, le programme lit la

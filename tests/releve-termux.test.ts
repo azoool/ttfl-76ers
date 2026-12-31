@@ -1086,25 +1086,25 @@ describe('classements', () => {
   it('attend la mise à jour de TTFL passage après passage, l’envoie, vérifie une fois, puis s’arrête', async () => {
     const { w, pass, set, notes } = world()
     set(known())
-    await pass(paris('06:45'))
-    expect(w.pages).toEqual([]) // pas avant 7 h
-    await pass(paris('07:00'))
-    await pass(paris('07:15'))
+    await pass(paris('07:45'))
+    expect(w.pages).toEqual([]) // pas avant 8 h
+    await pass(paris('08:00'))
+    await pass(paris('08:15'))
     expect(w.sent).toHaveLength(0) // TTFL n'a pas encore compté la nuit
     w.nights = 11
-    await pass(paris('07:30'))
+    await pass(paris('08:30'))
     expect(w.sent).toHaveLength(1)
     expect(w.sent[0]).toMatchObject({ p_token: TOKEN, p_date: D })
     expect(w.sent[0].p_members[0]).toEqual({ name: 'Alice', rank: 1189, points: 2030 })
     expect(w.sent[0].p_franchises).toEqual([]) // nuit d'avant le classement de Ligue publié : rien à calculer
-    await pass(paris('07:45'))
+    await pass(paris('08:45'))
     expect(w.sent).toHaveLength(1) // rien n'a rebougé : vérifié, terminé
     const read = w.pages.length
-    await pass(paris('08:00'))
+    await pass(paris('09:00'))
     expect(w.pages).toHaveLength(read)
     expect(notes).toEqual([])
     // le lendemain, tout recommence
-    await pass(paris('07:00', '2026-12-11'))
+    await pass(paris('08:00', '2026-12-11'))
     expect(w.pages.length).toBeGreaterThan(read)
     expect(w.sent).toHaveLength(1)
   })
@@ -1113,12 +1113,12 @@ describe('classements', () => {
     const { w, pass, set, get } = world()
     set(known())
     w.nights = 11
-    await pass(paris('07:30'))
+    await pass(paris('08:30'))
     w.extra = 12
-    await pass(paris('07:45'))
+    await pass(paris('08:45'))
     expect(w.sent).toHaveLength(2)
     expect(get().rankings.finished).toBe(false)
-    await pass(paris('08:00'))
+    await pass(paris('09:00'))
     expect(w.sent).toHaveLength(2)
     expect(get().rankings.finished).toBe(true)
   })
@@ -1127,18 +1127,18 @@ describe('classements', () => {
     const { w, pass, set } = world()
     set(known())
     w.extra = 12
-    await pass(paris('07:00'))
+    await pass(paris('08:00'))
     expect(w.sent).toHaveLength(0)
   })
 
   it('premier relevé : envoyé tout de suite, puis surveillé jusqu’à midi au cas où la mise à jour viendrait après', async () => {
     const { w, pass, get } = world()
-    await pass(paris('07:00'))
+    await pass(paris('08:00'))
     expect(w.sent).toHaveLength(1)
-    await pass(paris('07:15'))
+    await pass(paris('08:15'))
     expect(w.sent).toHaveLength(1)
     w.nights = 11
-    await pass(paris('08:30'))
+    await pass(paris('09:30'))
     expect(w.sent).toHaveLength(2)
     expect(get().rankings.finished).toBe(false)
     await pass(paris('12:00'))
@@ -1157,32 +1157,32 @@ describe('classements', () => {
   it('téléphone éteint plusieurs jours : l’écart ne prouve pas que la dernière nuit est comptée, on surveille encore', async () => {
     const { w, pass, set, get } = world()
     set(known('2026-12-05', 7))
-    await pass(paris('07:00'))
+    await pass(paris('08:00'))
     expect(w.sent).toHaveLength(1)
     expect(get().rankings).toMatchObject({ finished: false, ref: { day: null } })
     w.nights = 11
-    await pass(paris('08:00'))
+    await pass(paris('09:00'))
     expect(w.sent).toHaveLength(2)
   })
 
   it('nouvelle saison : les totaux repartis de zéro ne bloquent pas le relevé', async () => {
     const { w, pass, set } = world()
     set(known('2026-12-08', 80))
-    await pass(paris('07:00'))
+    await pass(paris('08:00'))
     expect(w.sent).toHaveLength(1)
   })
 
   it('ne consulte pas TTFL tant que les matchs ne sont pas finis, ni le lendemain d’un jour sans match', async () => {
     const live = world({ games: 'in' })
     live.set(known())
-    await live.pass(paris('07:00'))
+    await live.pass(paris('08:00'))
     expect(live.w.pages).toEqual([])
     expect(live.get().rankings.finished).toBe(false)
 
     for (const games of ['none', 'uncounted']) {
       const off = world({ games })
       off.set(known())
-      await off.pass(paris('07:00'))
+      await off.pass(paris('08:00'))
       expect(off.w.pages).toEqual([])
       // les classements d'avant valent aussi pour cette nuit : le lendemain, la comparaison reste sûre
       expect(off.get().rankings).toMatchObject({ day: D, finished: true, ref: { day: D } })
@@ -1193,7 +1193,7 @@ describe('classements', () => {
     const { w, pass, set } = world({ games: 'down' })
     set(known())
     w.nights = 11
-    await pass(paris('07:30'))
+    await pass(paris('08:30'))
     expect(w.sent).toHaveLength(1)
   })
 
@@ -1201,20 +1201,20 @@ describe('classements', () => {
     const { w, pass, set, notes, get } = world({ rpc: 'missing' })
     set(known())
     w.nights = 11
-    await pass(paris('07:30'))
+    await pass(paris('08:30'))
     const read = w.pages.length
-    for (const t of ['07:45', '08:00', '08:15']) await pass(paris(t))
+    for (const t of ['08:45', '09:00', '09:15']) await pass(paris(t))
     expect(w.pages).toHaveLength(read)
     expect(notes).toHaveLength(1)
     expect(notes[0].content).toContain('schema.sql')
     w.rpc = 'ok'
-    await pass(paris('08:30'))
+    await pass(paris('09:30'))
     expect(w.sent).toHaveLength(1)
-    await pass(paris('08:45'))
+    await pass(paris('09:45'))
     expect(get().rankings.finished).toBe(true)
   })
 
-  it('abandonne à 20 h avec un seul message, ou après 8 lectures impossibles', async () => {
+  it('abandonne à 20 h avec un seul message, ou après 16 lectures impossibles', async () => {
     const late = world()
     late.set(known())
     await late.pass(paris('19:45'))
@@ -1227,8 +1227,8 @@ describe('classements', () => {
     const broken = world()
     broken.set(known())
     broken.w.broken = true
-    for (let i = 0; i < 12; i++) await broken.pass(new Date(paris('07:00').getTime() + i * 15 * 60_000))
-    expect(broken.w.pages.filter((p) => p.includes('tpl=equipe'))).toHaveLength(8)
+    for (let i = 0; i < 24; i++) await broken.pass(new Date(paris('08:00').getTime() + i * 15 * 60_000))
+    expect(broken.w.pages.filter((p) => p.includes('tpl=equipe'))).toHaveLength(16)
     expect(broken.notes).toHaveLength(1)
   })
 
@@ -1236,10 +1236,10 @@ describe('classements', () => {
     const { w, pass, set } = world()
     set(known())
     w.nights = 11
-    await pass(paris('07:30'), { config: config({ rankings: false }) })
+    await pass(paris('08:30'), { config: config({ rankings: false }) })
     expect(w.pages).toEqual([])
-    await pass(paris('07:30'))
-    await pass(paris('07:45'))
+    await pass(paris('08:30'))
+    await pass(paris('08:45'))
     await pass(paris('10:00'), { force: true })
     expect(w.sent).toHaveLength(2)
   })
@@ -1248,9 +1248,9 @@ describe('classements', () => {
     const logs: string[] = []
     for (const rpc of ['ok', 'missing']) {
       const { w, pass, notes } = world({ rpc })
-      await pass(paris('07:30'), { log: (m: string) => logs.push(m) })
+      await pass(paris('08:30'), { log: (m: string) => logs.push(m) })
       w.broken = true
-      await pass(paris('07:45'), { log: (m: string) => logs.push(m) })
+      await pass(paris('08:45'), { log: (m: string) => logs.push(m) })
       expect(JSON.stringify(notes)).not.toMatch(/SECRET/)
     }
     expect(logs.length).toBeGreaterThan(2)
@@ -1319,11 +1319,11 @@ describe('classements', () => {
 
     it('ajoute la nuit au classement publié, une seule fois, sans relire les 30 pages ensuite', async () => {
       const { w, pass, gain, get } = ligueWorld()
-      await pass(morning('07:00'))
+      await pass(morning('08:00'))
       expect(w.sent).toHaveLength(0)
       expect(w.pages).toBe(1) // TTFL pas à jour : seulement notre page
       w.counted = 1
-      await pass(morning('07:15'))
+      await pass(morning('08:15'))
       expect(w.sent).toHaveLength(1)
       expect(w.sent[0].p_date).toBe(N)
       expect(w.sent[0].p_members).toHaveLength(2)
@@ -1331,7 +1331,7 @@ describe('classements', () => {
       expect([gain('PHI'), gain('SAC')]).toEqual([450, 450]) // 400 partout sans les x2 : égalité
       expect([gain('BOS'), gain('LAL')]).toEqual([450, 400])
       const read = w.pages
-      await pass(morning('07:30'))
+      await pass(morning('08:30'))
       expect(w.sent).toHaveLength(1)
       expect(w.pages).toBe(read + 1)
       expect(get().rankings.finished).toBe(true)
@@ -1341,11 +1341,11 @@ describe('classements', () => {
       const { w, pass, gain } = ligueWorld()
       w.noGames = ['20261231']
       w.counted = 1
-      await pass(morning('07:15'))
-      await pass(morning('07:30'))
-      await pass(morning('07:15', '2027-01-01'))
+      await pass(morning('08:15'))
+      await pass(morning('08:30'))
+      await pass(morning('08:15', '2027-01-01'))
       w.counted = 2
-      await pass(morning('07:15', '2027-01-02'))
+      await pass(morning('08:15', '2027-01-02'))
       expect(w.sent).toHaveLength(2)
       expect([gain('LAL'), gain('PHI')]).toEqual([800, 900])
     })
@@ -1354,33 +1354,33 @@ describe('classements', () => {
       const { w, pass, gain, get } = ligueWorld()
       w.counted = 1
       w.down = ['UTAH']
-      await pass(morning('07:15'))
+      await pass(morning('08:15'))
       expect(w.sent[0].p_members).toHaveLength(2)
       expect(w.sent[0].p_franchises).toEqual([])
       w.down = []
-      await pass(morning('07:30'))
+      await pass(morning('08:30'))
       expect(w.sent).toHaveLength(2)
       expect(gain('LAL')).toBe(400)
       expect(get().rankings.finished).toBe(true)
     })
 
-    it('scores jamais affichés : quatre essais, puis on s’arrête sans classement faux', async () => {
+    it('scores jamais affichés : huit essais, puis on s’arrête sans classement faux', async () => {
       const { w, pass, get } = ligueWorld()
       w.counted = 1
       w.scores = false
-      for (const t of ['07:15', '07:30', '07:45', '08:00', '08:15', '08:30']) await pass(morning(t))
+      for (let i = 0; i < 12; i++) await pass(new Date(morning('08:15').getTime() + i * 15 * 60_000))
       expect(w.sent.every((s) => s.p_franchises.length === 0)).toBe(true)
       expect(get().rankings.finished).toBe(true)
-      expect(w.pages).toBeLessThanOrEqual(5 * 31)
+      expect(w.pages).toBeLessThanOrEqual(9 * 31)
     })
 
     it('une relecture ratée n’efface pas le classement déjà calculé', async () => {
       const { w, pass, gain } = ligueWorld()
       w.counted = 1
-      await pass(morning('07:15'))
+      await pass(morning('08:15'))
       w.roster = 3 // TTFL corrige un score
       w.down = ['UTAH']
-      await pass(morning('07:30'))
+      await pass(morning('08:30'))
       expect(w.sent).toHaveLength(2)
       expect(gain('PHI')).toBe(450)
     })
@@ -1434,8 +1434,8 @@ describe('classements', () => {
     const { w, pass, set } = world()
     set(known())
     w.nights = 11
-    await pass(paris('07:30'))
-    await pass(paris('07:45'))
+    await pass(paris('08:30'))
+    await pass(paris('08:45'))
     expect(w.sent.map((s) => s.p_date)).toEqual([D])
   })
 
@@ -1450,12 +1450,73 @@ describe('classements', () => {
     console.log = () => {}
     try {
       const n = notifier()
-      await termux.cmdRun(dir, { clock: () => paris('08:00'), notify: n.notify, sleep: instant, pause: 0, fetchImpl: inner.fetchImpl })
+      await termux.cmdRun(dir, { clock: () => paris('09:00'), notify: n.notify, sleep: instant, pause: 0, fetchImpl: inner.fetchImpl })
     } finally {
       console.log = quiet
     }
     const state = JSON.parse(readFileSyncNode(join(dir, 'state.json'), 'utf8'))
     expect(state.rankings).toMatchObject({ day: D, ref: { day: D } })
     expect(inner.w.sent).toHaveLength(1)
+  })
+
+  describe('le matin, téléphone éveillé', () => {
+    /** Lance cmdRun avec une horloge qui n'avance que pendant les attentes ; `counts` : quand TTFL compte la nuit. */
+    async function morningRun(start: string, counts: string, { pid, conf = {}, force = false }: { pid?: number; conf?: Record<string, unknown>; force?: boolean } = {}) {
+      const dir = mkdtempSyncNode(join(tmpdirNode(), 'ttfl-matin-'))
+      writeFileSyncNode(join(dir, 'ttfl-releve.user.js'), readFileSyncNode(join(__dirname, '..', 'public', 'ttfl-releve.user.js'), 'utf8'))
+      writeFileSyncNode(join(dir, 'config.json'), JSON.stringify(config({ night: false, autoUpdate: false, ...conf })))
+      const state = { lastOk: '2026-12-10', ...known(), ...(pid ? { morning: { day: '2026-12-10', pid } } : {}) }
+      writeFileSyncNode(join(dir, 'state.json'), JSON.stringify(state))
+      const inner = world()
+      let now = paris(start).getTime()
+      const reads: string[] = []
+      const sentAt: string[] = []
+      const awake: boolean[] = []
+      const hhmm = () => new Date(now + 3_600_000).toISOString().slice(11, 16)
+      const fetchImpl = async (url: string, init: any) => {
+        inner.w.nights = now >= paris(counts).getTime() ? 11 : 10
+        if (url.includes('classementFranchise')) reads.push(hhmm())
+        if (url.includes('sync_rankings')) sentAt.push(hhmm())
+        return inner.fetchImpl(url, init)
+      }
+      const quiet = console.log
+      console.log = () => {}
+      try {
+        await termux.cmdRun(dir, { clock: () => new Date(now), sleep: async (ms: number) => void (now += ms), notify: notifier().notify, wake: async (on: boolean) => void awake.push(on), fetchImpl, pause: 0, force })
+      } finally {
+        console.log = quiet
+      }
+      return { reads, sentAt, awake, end: hhmm(), state: JSON.parse(readFileSyncNode(join(dir, 'state.json'), 'utf8')) }
+    }
+
+    it('un passage à 5 h 50 suffit : essais à 8 h, 8 h 15, 8 h 30…, envoi dès que TTFL a compté la nuit', async () => {
+      const r = await morningRun('05:50', '08:20')
+      expect(r.reads).toEqual(['08:00', '08:15', '08:30', '08:45'])
+      expect(r.sentAt).toEqual(['08:30'])
+      expect(r.awake).toEqual([true, false])
+      expect(r.state.rankings.finished).toBe(true)
+      expect(r.state.morning).toBeUndefined()
+    })
+
+    it('TTFL en retard : continue après 9 h, puis rend la main à midi', async () => {
+      expect((await morningRun('08:07', '09:40')).sentAt).toEqual(['09:45'])
+      const never = await morningRun('08:07', '23:00')
+      expect(never.sentAt).toEqual([])
+      expect(never.end).toBe('12:00')
+      expect(never.awake).toEqual([true, false])
+    })
+
+    it('un seul passage veille à la fois ; un passage interrompu est remplacé', async () => {
+      const busy = await morningRun('08:07', '08:00', { pid: process.ppid })
+      expect(busy.reads).toEqual([])
+      expect(busy.awake).toEqual([])
+      expect((await morningRun('08:07', '08:00', { pid: 2 ** 22 + 1 })).sentAt).toEqual(['08:07'])
+    })
+
+    it('ni avant 5 h, ni classements coupés, ni relevé forcé : pas d’attente', async () => {
+      expect((await morningRun('04:30', '08:00')).awake).toEqual([])
+      expect((await morningRun('08:07', '08:00', { conf: { rankings: false } })).awake).toEqual([])
+      expect((await morningRun('08:07', '23:00', { force: true })).awake).toEqual([])
+    })
   })
 })

@@ -256,9 +256,9 @@ export function SyncCard({ team }: { team: TeamApi }) {
         </ol>
         <p className="muted small">
           Ensuite, un relevé par jour à partir de l’heure choisie, plus un relevé de la nuit à 00:03
-          (il réessaie pendant 8 h au plus tant que les picks ne sont pas là). Les classements sont cherchés à partir de 7 h, les
+          (il réessaie pendant 8 h au plus tant que les picks ne sont pas là). Les classements sont cherchés à partir de 8 h, les
           lendemains de match, jusqu’à leur mise à jour par TTFL (abandon à 20 h). Le téléphone se réveille toutes les 15 min, sans
-          rien lire quand il n’y a rien à faire ; dans l’heure et demie qui précède minuit, il reste éveillé pour relever à la bonne minute. Si
+          rien lire quand il n’y a rien à faire ; il reste éveillé dans l’heure et demie qui précède minuit, puis le matin (à partir de 5 h) jusqu’à la mise à jour des classements, pour relever à la bonne minute. Si
           Android demande d’autoriser Termux à ignorer l’optimisation de la batterie, accepte. Commandes utiles dans <code>~/ttfl-releve</code> : <code>node releve-termux.mjs status</code>,{' '}
           <code>node releve-termux.mjs run --force</code> (relever maintenant), <code>node releve-termux.mjs night off</code>{' '}
           (couper le relevé de la nuit), <code>node releve-termux.mjs remove</code>{' '}
