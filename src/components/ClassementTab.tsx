@@ -149,7 +149,7 @@ export function ClassementTab({ teamId, myName }: Props) {
         <section className="card">
           <h2>Classement individuel</h2>
           <p>
-            Aucun classement reçu pour le moment. Le matin, à partir de 7 h, le relevé automatique (version Android, voir Réglages)
+            Aucun classement reçu pour le moment. Le matin, à partir de 8 h, le relevé automatique (version Android, voir Réglages)
             regarde toutes les 15 min si TTFL a mis à jour les classements, puis les envoie ici.
           </p>
         </section>
